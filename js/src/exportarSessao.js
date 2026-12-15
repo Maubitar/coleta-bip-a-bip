@@ -19,13 +19,12 @@ export async function exportarArquivosSessao(sessao) {
 
   const base = nomeBaseSessao(sessao);
 
-  const arred = (n) => Math.round(n * 100) / 100;
+  // Sem preços: o arquivo passa pela mão do operador. Custo e venda entram depois, no
+  // computador do gerente, pela base importada lá.
   const csvSessao = gerarCSV(
-    ['sku', 'qtd', 'custo_unit', 'valor_total_custo', 'venda_unit', 'valor_total_venda', 'setor', 'operador', 'dispositivo', 'inicio', 'fim', 'sessao_id'],
+    ['sku', 'qtd', 'setor', 'operador', 'dispositivo', 'inicio', 'fim', 'sessao_id'],
     skus.map((i) => ({
       sku: i.sku, qtd: i.qtd,
-      custo_unit: arred(i.custo || 0), valor_total_custo: arred((i.custo || 0) * i.qtd),
-      venda_unit: arred(i.venda || 0), valor_total_venda: arred((i.venda || 0) * i.qtd),
       setor: sessao.setor, operador: sessao.operador, dispositivo: sessao.maquina, inicio: sessao.inicio, fim: sessao.fim, sessao_id: sessao.id,
     }))
   );

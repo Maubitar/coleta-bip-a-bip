@@ -36,6 +36,7 @@ export function montarGateSenha({ viewLoginId = 'view-login', onLiberado }) {
 
   async function tentarEntrar() {
     loginErro.textContent = '';
+    if (modoDefinirSenha && (await senhaGerenteConfigurada())) { await iniciar(); return; }
     const senha = inputSenha.value;
     if (!senha || senha.length < 4) { loginErro.textContent = 'A senha precisa ter pelo menos 4 caracteres.'; return; }
 

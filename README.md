@@ -15,7 +15,7 @@ Também é possível publicar este app no GitHub Pages (endereço público, ex.:
 
 ## Fluxo de uso
 
-1. **Configurações** → importar `base_produtos.csv` (colunas: `ean,sku,descricao,custo,venda` — aceita `45,90` ou `45.90`). Custo e venda são sigilosos, nunca aparecem pro operador.
+1. **Configurações** → importar `base_produtos.csv` (colunas: `ean,sku,descricao,custo,venda` — aceita `45,90` ou `45.90`). Custo e venda são sigilosos: importar a base e exportar o backup pedem a senha do Gerente, e o `.zip` das sessões não leva preços (o Consolidador e o Dashboard aplicam os preços pela base do computador do gerente).
 2. **Contagem** → Nova Sessão (Operador + Setor) → bipar continuamente.
    - `ENTER` processa a leitura (o leitor sem fio já manda isso sozinho)
    - `BACKSPACE` (com o campo vazio) desfaz a última leitura

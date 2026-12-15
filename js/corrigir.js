@@ -1,7 +1,7 @@
 // Gerado automaticamente a partir de js/src/corrigir.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "24999a8";
+  var BUILD = "cb12797";
 
   // js/src/swRegistro.js
   var URL_PUBLICADA = "https://maubitar.github.io/coleta-bip-a-bip/";
@@ -371,6 +371,10 @@
     }
     async function tentarEntrar() {
       loginErro.textContent = "";
+      if (modoDefinirSenha && await senhaGerenteConfigurada()) {
+        await iniciar();
+        return;
+      }
       const senha = inputSenha.value;
       if (!senha || senha.length < 4) {
         loginErro.textContent = "A senha precisa ter pelo menos 4 caracteres.";

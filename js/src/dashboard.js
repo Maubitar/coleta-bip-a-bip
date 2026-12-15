@@ -4,7 +4,7 @@ import './swRegistro.js';
 import { obterTodosProdutos } from './db.js';
 import { montarGateSenha } from './authGate.js';
 import { analisar, prioridades, textoResumo, formatarQtd, formatarPct, textoSetores } from './analise.js';
-import { carregarSessoesDoDispositivo, obterConsolidacao } from './fontes.js';
+import { carregarSessoesDoDispositivo, obterConsolidacao, precificar } from './fontes.js';
 import { obterStatusBase, htmlStatusBase } from './statusBase.js';
 import { formatarMoeda, formatarDataHora, baixarArquivo, carimboArquivo } from './util.js';
 import { toast } from './ui.js';
@@ -83,7 +83,7 @@ async function renderizar() {
   contexto = { sessoes: sessoes.length, fonte: consolidado ? 'arquivos .zip importados no Consolidador' : 'sessões deste computador' };
 
   resultado = analisar({
-    sessoes,
+    sessoes: precificar(sessoes, produtos),
     produtos,
     desconhecidos: consolidado ? (consolidacao ? consolidacao.desconhecidos : []) : sessoes.flatMap((s) => s.desconhecidos),
     estoqueManual: consolidado && consolidacao ? consolidacao.estoqueManual : null,

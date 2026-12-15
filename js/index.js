@@ -153,8 +153,8 @@
   }
 
   // js/src/versao.js
-  var VERSAO = "2.0.0";
-  var BUILD = "24999a8";
+  var VERSAO = "2.0.1";
+  var BUILD = "cb12797";
 
   // js/src/swRegistro.js
   var URL_PUBLICADA = "https://maubitar.github.io/coleta-bip-a-bip/";

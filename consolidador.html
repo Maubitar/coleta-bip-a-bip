@@ -41,6 +41,7 @@
     <p style="color:var(--text-dim)">Selecione os arquivos <code>.zip</code> exportados de cada sessão (um por sessão finalizada). Também aceita <code>*_sessao.csv</code> / <code>*_desconhecidos.csv</code> soltos, caso já tenham sido extraídos. Pode selecionar vários de uma vez.</p>
     <input type="file" id="inputArquivos" multiple accept=".csv,.zip">
     <div id="resumoArquivos" style="margin-top:0.8em;color:var(--text-dim)"></div>
+    <div id="avisoSemBase" class="aviso-base erro hidden" style="margin-top:0.8em">⚠ Sem a base neste computador não há valores em R$.<small>Os arquivos das sessões trazem só quantidades. Importe a base em Configurações e selecione os arquivos de novo.</small></div>
   </div>
 
   <div class="card">

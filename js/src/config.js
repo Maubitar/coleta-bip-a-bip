@@ -7,6 +7,7 @@ import { exportarBackupAgora } from './backup.js';
 import { senhaGerenteConfigurada, definirSenhaGerente, verificarSenhaGerente } from './auth.js';
 import { normalizarBaseProdutos } from './baseProdutos.js';
 import { renderizarStatusBase } from './statusBase.js';
+import { montarGateSenha } from './authGate.js';
 
 const CHAVE_DISPOSITIVO_LS = 'bipabip_maquina_id';
 
@@ -176,6 +177,15 @@ document.getElementById('btnAdicionarSetorConfig').addEventListener('click', asy
   }
   input.value = '';
   renderizarSetoresCustom();
+});
+
+// Base de produtos e backup carregam custo e venda: só com a senha do Gerente. O resto da
+// tela (nome do dispositivo, preferências, setores) continua livre.
+montarGateSenha({
+  onLiberado: () => {
+    document.querySelectorAll('.so-gerente').forEach((el) => el.classList.remove('hidden'));
+    renderizarStatusSenhaGerente();
+  },
 });
 
 iniciar();

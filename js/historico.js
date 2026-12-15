@@ -1,7 +1,7 @@
 // Gerado automaticamente a partir de js/src/historico.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "24999a8";
+  var BUILD = "cb12797";
 
   // js/src/swRegistro.js
   var URL_PUBLICADA = "https://maubitar.github.io/coleta-bip-a-bip/";
@@ -377,16 +377,11 @@
     const desconhecidos = itens.filter((i) => String(i.chave).startsWith("DESCONHECIDO:"));
     const log = await obterLogSessao(sessao.id);
     const base = nomeBaseSessao(sessao);
-    const arred = (n) => Math.round(n * 100) / 100;
     const csvSessao = gerarCSV(
-      ["sku", "qtd", "custo_unit", "valor_total_custo", "venda_unit", "valor_total_venda", "setor", "operador", "dispositivo", "inicio", "fim", "sessao_id"],
+      ["sku", "qtd", "setor", "operador", "dispositivo", "inicio", "fim", "sessao_id"],
       skus.map((i) => ({
         sku: i.sku,
         qtd: i.qtd,
-        custo_unit: arred(i.custo || 0),
-        valor_total_custo: arred((i.custo || 0) * i.qtd),
-        venda_unit: arred(i.venda || 0),
-        valor_total_venda: arred((i.venda || 0) * i.qtd),
         setor: sessao.setor,
         operador: sessao.operador,
         dispositivo: sessao.maquina,
@@ -484,6 +479,10 @@
     }
     async function tentarEntrar() {
       loginErro.textContent = "";
+      if (modoDefinirSenha && await senhaGerenteConfigurada()) {
+        await iniciar();
+        return;
+      }
       const senha = inputSenha.value;
       if (!senha || senha.length < 4) {
         loginErro.textContent = "A senha precisa ter pelo menos 4 caracteres.";

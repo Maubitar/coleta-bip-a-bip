@@ -1,7 +1,7 @@
 // Gerado automaticamente a partir de js/src/consolidador.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "24999a8";
+  var BUILD = "cb12797";
 
   // js/src/swRegistro.js
   var URL_PUBLICADA = "https://maubitar.github.io/coleta-bip-a-bip/";
@@ -544,6 +544,10 @@
     }
     async function tentarEntrar() {
       loginErro.textContent = "";
+      if (modoDefinirSenha && await senhaGerenteConfigurada()) {
+        await iniciar();
+        return;
+      }
       const senha = inputSenha.value;
       if (!senha || senha.length < 4) {
         loginErro.textContent = "A senha precisa ter pelo menos 4 caracteres.";
@@ -796,6 +800,19 @@
 
   // js/src/fontes.js
   var CHAVE_CONSOLIDACAO = "consolidacaoAtual";
+  var centavos = (n) => Math.round(n * 100) / 100;
+  function precificar(sessoes, produtos) {
+    const base = mapaBase(produtos);
+    return sessoes.map((s) => ({
+      ...s,
+      itens: s.itens.map((i) => {
+        const p = base.get(i.sku);
+        const custoUnit = p ? p.custo : i.custoUnit || 0;
+        const vendaUnit = p ? p.venda : i.vendaUnit || 0;
+        return { ...i, custoUnit, vendaUnit, valorTotalCusto: centavos(custoUnit * i.qtd), valorTotalVenda: centavos(vendaUnit * i.qtd) };
+      })
+    }));
+  }
   async function salvarConsolidacao({ sessoes, desconhecidos, estoqueManual: estoqueManual2 }) {
     await setConfig(CHAVE_CONSOLIDACAO, {
       em: (/* @__PURE__ */ new Date()).toISOString(),
@@ -950,6 +967,8 @@
       }
     }
     resumoArquivos.innerHTML = `${sessoesImportadas.length} sessão(ões) e ${desconhecidosImportados.length} linha(s) de desconhecidos carregadas.` + (ignorados.length ? `<br><span style="color:var(--warn)">Ignorados: ${ignorados.join(", ")}</span>` : "");
+    sessoesImportadas = precificar(sessoesImportadas, produtosBase);
+    document.getElementById("avisoSemBase").classList.toggle("hidden", produtosBase.length > 0);
     renderizarResumo();
     if (sessoesImportadas.length) await guardarParaDashboard();
   });

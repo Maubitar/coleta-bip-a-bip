@@ -1,7 +1,7 @@
 // Gerado automaticamente a partir de js/src/dashboard.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "24999a8";
+  var BUILD = "cb12797";
 
   // js/src/swRegistro.js
   var URL_PUBLICADA = "https://maubitar.github.io/coleta-bip-a-bip/";
@@ -284,6 +284,10 @@
     }
     async function tentarEntrar() {
       loginErro.textContent = "";
+      if (modoDefinirSenha && await senhaGerenteConfigurada()) {
+        await iniciar();
+        return;
+      }
       const senha = inputSenha.value;
       if (!senha || senha.length < 4) {
         loginErro.textContent = "A senha precisa ter pelo menos 4 caracteres.";
@@ -536,6 +540,19 @@
 
   // js/src/fontes.js
   var CHAVE_CONSOLIDACAO = "consolidacaoAtual";
+  var centavos = (n) => Math.round(n * 100) / 100;
+  function precificar(sessoes, produtos2) {
+    const base = mapaBase(produtos2);
+    return sessoes.map((s) => ({
+      ...s,
+      itens: s.itens.map((i) => {
+        const p = base.get(i.sku);
+        const custoUnit = p ? p.custo : i.custoUnit || 0;
+        const vendaUnit = p ? p.venda : i.vendaUnit || 0;
+        return { ...i, custoUnit, vendaUnit, valorTotalCusto: centavos(custoUnit * i.qtd), valorTotalVenda: centavos(vendaUnit * i.qtd) };
+      })
+    }));
+  }
   async function carregarSessoesDoDispositivo() {
     const sessoes = (await listarSessoes({})).sort((a, b) => new Date(b.inicio) - new Date(a.inicio));
     return Promise.all(sessoes.map(async (s) => {
@@ -553,8 +570,8 @@
           sku: i.sku,
           descricao: i.descricao,
           qtd: i.qtd,
-          valorTotalCusto: (i.custo || 0) * i.qtd,
-          valorTotalVenda: (i.venda || 0) * i.qtd
+          custoUnit: i.custo || 0,
+          vendaUnit: i.venda || 0
         })),
         desconhecidos: itens.filter(desconhecido).map((i) => ({ ean: i.ean, qtd: i.qtd }))
       };
@@ -671,7 +688,7 @@
     const sessoes = sessoesSelecionadas();
     contexto = { sessoes: sessoes.length, fonte: consolidado ? "arquivos .zip importados no Consolidador" : "sessões deste computador" };
     resultado = analisar({
-      sessoes,
+      sessoes: precificar(sessoes, produtos),
       produtos,
       desconhecidos: consolidado ? consolidacao ? consolidacao.desconhecidos : [] : sessoes.flatMap((s) => s.desconhecidos),
       estoqueManual: consolidado && consolidacao ? consolidacao.estoqueManual : null

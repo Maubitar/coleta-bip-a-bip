@@ -15,7 +15,22 @@
 </div>
 
 <div class="container">
-  <div class="card">
+  <div class="card" id="view-login">
+    <h2>🔒 Base de produtos e backup</h2>
+    <p id="loginInstrucao" style="color:var(--text-dim)">Carregando…</p>
+    <div class="field">
+      <label id="lblSenha">Senha</label>
+      <input type="password" id="inputSenha" autocomplete="off">
+    </div>
+    <div class="field hidden" id="campoConfirmarSenha">
+      <label>Confirmar senha</label>
+      <input type="password" id="inputSenhaConfirmar" autocomplete="off">
+    </div>
+    <button id="btnEntrar" class="primary" style="width:100%">Entrar</button>
+    <div id="loginErro" style="color:var(--danger);margin-top:0.8em"></div>
+  </div>
+
+  <div class="card hidden so-gerente">
     <h2>Base de produtos</h2>
     <p style="color:var(--text-dim)">Aceita o arquivo exportado direto do Onepet (sem precisar reformatar nada) ou uma planilha simples com colunas <code>ean,sku,descricao,custo,venda</code>. O formato é detectado automaticamente. Produtos com mais de um código de barras cadastrado no Onepet são reconhecidos por qualquer um deles. Importar substitui a base atual inteira. Custo e venda são sigilosos — só aparecem na Área do Gerente.</p>
     <div id="statusBaseAtual" style="margin-bottom:0.8em"></div>
@@ -49,7 +64,7 @@
     <button id="btnSalvarPrefs" class="primary">Salvar preferências</button>
   </div>
 
-  <div class="card">
+  <div class="card hidden so-gerente">
     <h2>Backup</h2>
     <p style="color:var(--text-dim)" id="infoUltimoBackup"></p>
     <button id="btnBackupAgora">Exportar backup completo agora (.json)</button>

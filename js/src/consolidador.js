@@ -6,7 +6,7 @@ import { lerZip, criarZip } from './zip.js';
 import { montarGateSenha } from './authGate.js';
 import { obterTodosProdutos, contarProdutos, listarCorrecoes, resetarDadosDispositivo } from './db.js';
 import { analisar, prioridades, textoResumo, formatarQtd } from './analise.js';
-import { salvarConsolidacao } from './fontes.js';
+import { salvarConsolidacao, precificar } from './fontes.js';
 
 montarGateSenha({ onLiberado: () => document.getElementById('view-consolidador').classList.remove('hidden') });
 
@@ -175,6 +175,10 @@ inputArquivos.addEventListener('change', async () => {
 
   resumoArquivos.innerHTML = `${sessoesImportadas.length} sessão(ões) e ${desconhecidosImportados.length} linha(s) de desconhecidos carregadas.` +
     (ignorados.length ? `<br><span style="color:var(--warn)">Ignorados: ${ignorados.join(', ')}</span>` : '');
+
+  // Os arquivos trazem só quantidade; os preços vêm da base deste computador.
+  sessoesImportadas = precificar(sessoesImportadas, produtosBase);
+  document.getElementById('avisoSemBase').classList.toggle('hidden', produtosBase.length > 0);
 
   renderizarResumo();
   if (sessoesImportadas.length) await guardarParaDashboard();
