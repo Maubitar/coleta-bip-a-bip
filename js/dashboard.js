@@ -1,7 +1,7 @@
 // Gerado automaticamente a partir de js/src/dashboard.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "82f4f89";
+  var BUILD = "3044bb1";
 
   // js/src/marca.js
   var img = new Image();
@@ -578,8 +578,8 @@
       ...s,
       itens: s.itens.map((i) => {
         const p = base.get(i.sku);
-        const custoUnit = p ? p.custo : i.custoUnit || 0;
-        const vendaUnit = p ? p.venda : i.vendaUnit || 0;
+        const custoUnit = p && p.custo || 0;
+        const vendaUnit = p && p.venda || 0;
         return { ...i, custoUnit, vendaUnit, valorTotalCusto: centavos(custoUnit * i.qtd), valorTotalVenda: centavos(vendaUnit * i.qtd) };
       })
     }));
@@ -600,9 +600,7 @@
         itens: itens.filter((i) => !desconhecido(i)).map((i) => ({
           sku: i.sku,
           descricao: i.descricao,
-          qtd: i.qtd,
-          custoUnit: i.custo || 0,
-          vendaUnit: i.venda || 0
+          qtd: i.qtd
         })),
         desconhecidos: itens.filter(desconhecido).map((i) => ({ ean: i.ean, qtd: i.qtd }))
       };

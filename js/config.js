@@ -1,7 +1,7 @@
 // Gerado automaticamente a partir de js/src/config.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "82f4f89";
+  var BUILD = "3044bb1";
 
   // js/src/marca.js
   var img = new Image();

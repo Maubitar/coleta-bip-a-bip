@@ -1,7 +1,7 @@
 // Gerado automaticamente a partir de js/src/consolidador.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "82f4f89";
+  var BUILD = "3044bb1";
 
   // js/src/marca.js
   var img = new Image();
@@ -946,8 +946,8 @@
       ...s,
       itens: s.itens.map((i) => {
         const p = base.get(i.sku);
-        const custoUnit = p ? p.custo : i.custoUnit || 0;
-        const vendaUnit = p ? p.venda : i.vendaUnit || 0;
+        const custoUnit = p && p.custo || 0;
+        const vendaUnit = p && p.venda || 0;
         return { ...i, custoUnit, vendaUnit, valorTotalCusto: centavos(custoUnit * i.qtd), valorTotalVenda: centavos(vendaUnit * i.qtd) };
       })
     }));

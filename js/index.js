@@ -154,7 +154,7 @@
 
   // js/src/versao.js
   var VERSAO = "2.0.1";
-  var BUILD = "82f4f89";
+  var BUILD = "3044bb1";
 
   // js/src/marca.js
   var img = new Image();
