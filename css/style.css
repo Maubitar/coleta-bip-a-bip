@@ -270,3 +270,57 @@ tbody tr:hover { background: var(--bg-elev-2); }
 footer.rodape {
   text-align: center; color: var(--text-dim); font-size: 0.75rem; padding: 1.5em; opacity: 0.6;
 }
+
+/* ---- Aviso de situação da base (letra grande, leitura fácil) ---- */
+.aviso-base {
+  border: 2px solid; border-radius: var(--radius); padding: 0.8em 1em; margin: 0 0 1em;
+  font-size: 1.2rem; font-weight: 700; line-height: 1.4;
+}
+.aviso-base small { display: block; font-size: 1rem; font-weight: 500; color: var(--text); margin-top: 0.3em; }
+.aviso-base.ok { border-color: var(--accent); color: #7ee2a0; background: #14301f; }
+.aviso-base.atencao { border-color: var(--warn); color: #f2c76b; background: #332a14; }
+.aviso-base.erro { border-color: var(--danger); color: #ffb3b1; background: #3d1a19; font-size: 1.35rem; }
+#view-contagem .aviso-base { margin: 0.8em 1.2em 0; }
+
+.aviso-versao {
+  display: flex; align-items: center; justify-content: center; gap: 1em; flex-wrap: wrap;
+  padding: 0.7em 1em; background: #4d3c1f; color: #f2c76b; font-size: 1.15rem; font-weight: 700; text-align: center;
+}
+.info-versao { margin-top: 0.6em; font-size: 0.95rem; }
+
+.opcao { display: flex; align-items: center; gap: 0.6em; font-size: 1rem; color: var(--text); margin-bottom: 0.6em; }
+.opcao input { width: 1.25em; height: 1.25em; flex: 0 0 auto; }
+
+.tabela-resumo { font-size: 1.05rem; }
+
+/* ---- Dashboard do Estoque ---- */
+.pagina-dashboard { font-size: 1.05rem; }
+.pagina-dashboard .container { max-width: 1100px; }
+.pagina-dashboard table { font-size: 1rem; }
+.pagina-dashboard .nota { color: var(--text-dim); font-size: 0.95rem; }
+.destaque { border-color: var(--accent); text-align: center; }
+.rotulo { font-size: 0.95rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.03em; }
+.valor-principal { font-size: clamp(2.6rem, 8vw, 4.2rem); font-weight: 900; color: var(--accent); line-height: 1.15; }
+.trio, .numeros { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.9em; margin-top: 0.8em; }
+.valor { font-size: 1.6rem; font-weight: 800; }
+.linha-total td { font-weight: 800; border-top: 2px solid var(--text-dim); }
+.so-imprimir { display: none; }
+
+@media print {
+  :root { --bg: #fff; --bg-elev: #fff; --bg-elev-2: #fff; --border: #c9ced8; --text: #111; --text-dim: #444; --accent: #1d6b39; --warn: #7a5200; }
+  html, body { height: auto; }
+  body { display: block; font-size: 11pt; }
+  .topbar, .nao-imprimir, button, .toast, .aviso-versao { display: none !important; }
+  .so-imprimir { display: block; }
+  .pagina-dashboard .container { max-width: none; padding: 0; }
+  .card { padding: 0.7em 0; border: none; border-bottom: 1px solid var(--border); border-radius: 0; margin-bottom: 0.7em; }
+  .card h2 { break-after: avoid; }
+  .destaque { break-inside: avoid; }
+  .tabela-scroll { max-height: none; overflow: visible; border: none; }
+  .tabela-scroll thead th { position: static; }
+  .pagina-dashboard table { font-size: 9.5pt; }
+  tr { break-inside: avoid; }
+  .valor-principal { font-size: 30pt; }
+  .valor { font-size: 14pt; }
+  .aviso-base { background: none; color: #111; font-size: 11pt; }
+}

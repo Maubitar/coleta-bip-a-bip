@@ -5,6 +5,8 @@ import { toast, abrirModal } from './ui.js';
 import { lerZip, criarZip } from './zip.js';
 import { montarGateSenha } from './authGate.js';
 import { obterTodosProdutos, contarProdutos, listarCorrecoes, resetarDadosDispositivo } from './db.js';
+import { analisar, prioridades, textoResumo, formatarQtd } from './analise.js';
+import { salvarConsolidacao } from './fontes.js';
 
 montarGateSenha({ onLiberado: () => document.getElementById('view-consolidador').classList.remove('hidden') });
 
@@ -64,6 +66,14 @@ let sessoesImportadas = []; // { sessao_id, setor, operador, inicio, fim, dispos
 let desconhecidosImportados = []; // { ean, qtd, arquivo }
 let estoqueOnepet = null; // Map sku -> qtd_sistema — vem da base local (automático) ou de upload manual
 let produtosPorSku = new Map(); // sku -> { descricao, grupoLinha, subGrupo, estoque }
+let produtosBase = []; // linhas da base local
+let estoqueManual = null; // só quando o gerente envia o arquivo que substitui a referência
+
+// Com arquivos carregados na tela, a atualização automática não recarrega a página — só avisa.
+window.__bipOcupado = () => sessoesImportadas.length > 0;
+
+const analisarImportados = () => analisar({ sessoes: sessoesImportadas, produtos: produtosBase, desconhecidos: desconhecidosImportados, estoqueManual });
+const guardarParaDashboard = () => salvarConsolidacao({ sessoes: sessoesImportadas, desconhecidos: desconhecidosImportados, estoqueManual });
 
 const inputArquivos = document.getElementById('inputArquivos');
 const resumoArquivos = document.getElementById('resumoArquivos');
@@ -74,6 +84,7 @@ const cardResumo = document.getElementById('cardResumo');
 // "quanto o Onepet acha que tem", sem exigir nenhum upload extra nesta tela.
 const produtosLocaisPromise = (async () => {
   const produtos = await obterTodosProdutos();
+  produtosBase = produtos;
   produtos.forEach((p) => {
     if (!produtosPorSku.has(p.sku)) {
       produtosPorSku.set(p.sku, {
@@ -96,21 +107,6 @@ function categoriaDoSku(sku) {
   return (info && info.grupoLinha) ? info.grupoLinha : 'Sem categoria';
 }
 
-// Agregação única por SKU, reaproveitada pela valorização, exportação e prioridade de ajuste.
-function agregarPorSku() {
-  const porSku = new Map(); // sku -> { qtd, custoTotal, vendaTotal }
-  sessoesImportadas.forEach((s) => {
-    s.itens.forEach((i) => {
-      const atual = porSku.get(i.sku) || { sku: i.sku, qtd: 0, custoTotal: 0, vendaTotal: 0 };
-      atual.qtd += i.qtd;
-      atual.custoTotal += i.valorTotalCusto;
-      atual.vendaTotal += i.valorTotalVenda;
-      porSku.set(i.sku, atual);
-    });
-  });
-  return porSku;
-}
-
 inputArquivos.addEventListener('change', async () => {
   const arquivos = Array.from(inputArquivos.files);
   if (arquivos.length === 0) return;
@@ -119,6 +115,7 @@ inputArquivos.addEventListener('change', async () => {
   sessoesImportadas = [];
   desconhecidosImportados = [];
   const idsVistos = new Set();
+  const desconhecidosVistos = new Set(); // mesmo arquivo selecionado duas vezes não soma dobrado
   let ignorados = [];
 
   // Normaliza a entrada: arquivos .zip viram uma lista de {nome, texto} extraída; .csv soltos idem.
@@ -139,6 +136,10 @@ inputArquivos.addEventListener('change', async () => {
   }
 
   for (const { nome, texto } of entradas) {
+    if (/_desconhecidos\.csv$/i.test(nome)) {
+      if (desconhecidosVistos.has(nome + texto)) continue;
+      desconhecidosVistos.add(nome + texto);
+    }
     const linhas = parseCSV(texto);
 
     if (/_sessao\.csv$/i.test(nome)) {
@@ -176,6 +177,7 @@ inputArquivos.addEventListener('change', async () => {
     (ignorados.length ? `<br><span style="color:var(--warn)">Ignorados: ${ignorados.join(', ')}</span>` : '');
 
   renderizarResumo();
+  if (sessoesImportadas.length) await guardarParaDashboard();
 });
 
 const inputEstoqueOnepet = document.getElementById('inputEstoqueOnepet');
@@ -185,56 +187,46 @@ inputEstoqueOnepet.addEventListener('change', async () => {
   const texto = await lerArquivoComoTexto(file);
   const linhas = parseCSV(texto);
   estoqueOnepet = new Map(linhas.filter((l) => l.sku).map((l) => [String(l.sku).trim(), Number(l.qtd_sistema) || 0]));
+  estoqueManual = estoqueOnepet;
+  if (sessoesImportadas.length) await guardarParaDashboard();
   document.getElementById('resumoOnepet').textContent = `Referência substituída manualmente: ${estoqueOnepet.size} SKUs carregados do arquivo.`;
   renderizarPrioridadeAjuste();
 });
 
-// Pesado (roda só no Consolidador, sob demanda): compara qtd contada × qtd_sistema do Onepet.
-// Custo unitário médio = custoTotal/qtd acumulado da própria contagem (pondera variações entre sessões).
+// Prioridade de Ajuste: maior impacto em R$ de custo primeiro (contas em analise.js).
 // Isso não é uma lista de erros — o estoque do Onepet é sabidamente impreciso, e é exatamente
-// por isso que o balanço físico existe. É uma ferramenta de priorização: mostra rápido onde o
-// ajuste no Onepet tem mais impacto financeiro, para o gerente decidir por onde começar.
-function calcularPrioridadeAjuste() {
-  const porSku = agregarPorSku();
-  const todosSkus = new Set([...porSku.keys(), ...(estoqueOnepet ? estoqueOnepet.keys() : [])]);
-  const linhas = [...todosSkus].map((sku) => {
-    const contado = porSku.get(sku);
-    const qtdContada = contado ? contado.qtd : 0;
-    const qtdSistema = estoqueOnepet.get(sku) ?? 0;
-    const custoMedio = contado && contado.qtd > 0 ? contado.custoTotal / contado.qtd : 0;
-    const diffQtd = qtdContada - qtdSistema;
-    return { sku, categoria: categoriaDoSku(sku), qtdContada, qtdSistema, diffQtd, custoMedio, diffValor: diffQtd * custoMedio };
-  }).filter((l) => l.diffQtd !== 0);
-
-  linhas.sort((a, b) => Math.abs(b.diffValor) - Math.abs(a.diffValor));
-  return linhas;
-}
+// por isso que o balanço físico existe. É uma ferramenta para decidir por onde começar.
+const MAX_LINHAS_PRIORIDADE = 500;
+const checkNaoContados = document.getElementById('checkNaoContados');
+checkNaoContados.addEventListener('change', () => renderizarPrioridadeAjuste());
 
 function renderizarPrioridadeAjuste() {
   const card = document.getElementById('cardDivergencia');
   if (!estoqueOnepet || sessoesImportadas.length === 0) { card.classList.add('hidden'); return; }
 
-  const linhas = calcularPrioridadeAjuste();
+  const linhas = prioridades(analisarImportados(), { incluirNaoContados: checkNaoContados.checked });
   card.classList.remove('hidden');
 
-  document.getElementById('tabelaDivergencia').innerHTML = linhas.map((l) => `
+  document.getElementById('tabelaDivergencia').innerHTML = linhas.slice(0, MAX_LINHAS_PRIORIDADE).map((l) => `
     <tr>
-      <td>${l.sku}</td><td>${l.categoria}</td><td>${l.qtdContada}</td><td>${l.qtdSistema}</td>
-      <td style="font-weight:700">${l.diffQtd > 0 ? '+' : ''}${l.diffQtd}</td>
-      <td>${formatarMoeda(l.custoMedio)}</td>
+      <td>${l.sku}</td><td>${l.descricao}</td><td>${formatarQtd(l.qtdContada)}</td><td>${formatarQtd(l.qtdSistema)}</td>
+      <td style="font-weight:700">${l.diffQtd > 0 ? '+' : ''}${formatarQtd(l.diffQtd)}</td>
       <td style="font-weight:700">${formatarMoeda(l.diffValor)}</td>
+      <td>${l.setores}</td>
     </tr>
-  `).join('') || '<tr><td colspan="7" style="color:var(--text-dim)">Tudo bate com o Onepet — nenhum ajuste prioritário agora.</td></tr>';
+  `).join('') || '<tr><td colspan="7" style="color:var(--text-dim)">Os itens contados batem com o Onepet — nenhum ajuste prioritário agora.</td></tr>';
+  document.getElementById('avisoLimitePrioridade').textContent = linhas.length > MAX_LINHAS_PRIORIDADE
+    ? `Mostrando os ${MAX_LINHAS_PRIORIDADE} de maior impacto, de ${linhas.length}. A lista completa está no CSV do Dashboard.`
+    : '';
 
-  const porCategoria = new Map(); // categoria -> valor absoluto de impacto
+  const porCategoria = new Map();
   linhas.forEach((l) => {
-    const atual = porCategoria.get(l.categoria) || { categoria: l.categoria, impacto: 0 };
-    atual.impacto += l.diffValor;
-    porCategoria.set(l.categoria, atual);
+    const nome = l.grupoLinha || 'Sem categoria';
+    porCategoria.set(nome, (porCategoria.get(nome) || 0) + l.diffValor);
   });
-  document.getElementById('tabelaPrioridadeCategoria').innerHTML = [...porCategoria.values()]
-    .sort((a, b) => Math.abs(b.impacto) - Math.abs(a.impacto))
-    .map((c) => `<tr><td>${c.categoria}</td><td style="font-weight:700">${formatarMoeda(c.impacto)}</td></tr>`)
+  document.getElementById('tabelaPrioridadeCategoria').innerHTML = [...porCategoria.entries()]
+    .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
+    .map(([nome, impacto]) => `<tr><td>${nome}</td><td style="font-weight:700">${formatarMoeda(impacto)}</td></tr>`)
     .join('') || '<tr><td colspan="2" style="color:var(--text-dim)">Sem dados.</td></tr>';
 }
 
@@ -362,78 +354,16 @@ document.getElementById('btnGerar').addEventListener('click', () => {
   toast('4 arquivos gerados dentro de CONSOLIDACAO_' + carimbo + '.zip', '');
 });
 
-// ---------------- Resumo Inteligente do Balanço ----------------
-// Monta o texto localmente (sempre funciona, offline). A chamada a uma IA pra transformar
-// esse texto num resumo executivo em prosa depende de um backend/proxy com a chave da
-// Anthropic guardada no servidor — não existe hoje neste app estático, então essa etapa
-// fica pendente e o texto bruto é o resultado entregue por enquanto.
-function montarTextoResumo() {
-  const porSku = agregarPorSku();
-  const totalSkus = porSku.size;
-  const totalUnidades = [...porSku.values()].reduce((a, i) => a + i.qtd, 0);
-  const totalCusto = [...porSku.values()].reduce((a, i) => a + i.custoTotal, 0);
-  const totalVenda = [...porSku.values()].reduce((a, i) => a + i.vendaTotal, 0);
-
-  const totalPorEan = new Map();
-  desconhecidosImportados.forEach((d) => totalPorEan.set(d.ean, (totalPorEan.get(d.ean) || 0) + d.qtd));
-
-  let linhas = [];
-  linhas.push('RESUMO DO BALANÇO — Coleta Bip-a-Bip (Pet\'s Go)');
-  linhas.push(`Gerado em: ${new Date().toLocaleString('pt-BR')}`);
-  linhas.push('');
-  linhas.push('NÚMEROS PRINCIPAIS');
-  linhas.push(`- Sessões consolidadas: ${sessoesImportadas.length}`);
-  linhas.push(`- SKUs distintos contados: ${totalSkus}`);
-  linhas.push(`- Unidades totais contadas: ${totalUnidades}`);
-  linhas.push(`- Valor total do estoque a CUSTO: ${formatarMoeda(totalCusto)}`);
-  linhas.push(`- Valor total do estoque a VENDA: ${formatarMoeda(totalVenda)}`);
-  linhas.push(`- EANs desconhecidos (sem cadastro): ${totalPorEan.size}`);
-  linhas.push('');
-
-  if (estoqueOnepet) {
-    const prioridades = calcularPrioridadeAjuste();
-    linhas.push(`TOP ${Math.min(10, prioridades.length)} PRIORIDADES DE AJUSTE NO ONEPET (maior impacto financeiro, de ${prioridades.length} no total)`);
-    if (prioridades.length === 0) {
-      linhas.push('- Nenhum ajuste prioritário — tudo bate com o Onepet.');
-    } else {
-      prioridades.slice(0, 10).forEach((d) => {
-        linhas.push(`- SKU ${d.sku} (${d.categoria}): contado ${d.qtdContada} × Onepet ${d.qtdSistema} (${d.diffQtd > 0 ? '+' : ''}${d.diffQtd} un., impacto ${formatarMoeda(d.diffValor)})`);
-      });
-    }
-  } else {
-    linhas.push('PRIORIDADE DE AJUSTE: sem referência do Onepet disponível (importe a base de produtos com a coluna Estoque, ou envie o CSV manual).');
-  }
-  linhas.push('');
-
-  linhas.push(`DESCONHECIDOS (EAN sem cadastro, ${totalPorEan.size} distintos)`);
-  if (totalPorEan.size === 0) {
-    linhas.push('- Nenhum.');
-  } else {
-    [...totalPorEan.entries()].sort((a, b) => b[1] - a[1]).forEach(([ean, qtd]) => {
-      linhas.push(`- EAN ${ean}: ${qtd} unidade(s)`);
-    });
-  }
-
-  return linhas.join('\n');
-}
-
+// ---------------- Resumo do Balanço ----------------
+// Texto montado neste computador, sem internet e sem serviço externo.
 document.getElementById('btnResumoIA').addEventListener('click', async () => {
   if (sessoesImportadas.length === 0) { toast('Nenhuma sessão importada.', 'erro'); return; }
+  await produtosLocaisPromise;
 
-  const status = document.getElementById('statusResumoIA');
   const textarea = document.getElementById('textoResumoIA');
-  const acoes = document.getElementById('acoesResumoIA');
-
-  const texto = montarTextoResumo();
-  textarea.value = texto;
+  textarea.value = textoResumo(analisarImportados(), { sessoes: sessoesImportadas.length, fonte: 'arquivos .zip importados no Consolidador' });
   textarea.classList.remove('hidden');
-  acoes.classList.remove('hidden');
-
-  if (!navigator.onLine) {
-    status.textContent = 'Sem conexão — resumo executivo por IA indisponível agora. O texto bruto abaixo já está pronto.';
-    return;
-  }
-  status.textContent = 'Números e prioridades calculados abaixo. A transformação em resumo executivo por IA ainda depende de um backend com a chave da Anthropic (não configurado nesta versão) — por ora, use o texto bruto.';
+  document.getElementById('acoesResumoIA').classList.remove('hidden');
 });
 
 document.getElementById('btnCopiarResumoIA').addEventListener('click', async () => {

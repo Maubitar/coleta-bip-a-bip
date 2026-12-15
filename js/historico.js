@@ -1,29 +1,102 @@
 // Gerado automaticamente a partir de js/src/historico.js — não editar direto. Ver js/src/.
 (() => {
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/swRegistro.js
-  if ("serviceWorker" in navigator) {
+  // js/src/versao.js
+  var BUILD = "24999a8";
+
+  // js/src/swRegistro.js
+  var URL_PUBLICADA = "https://maubitar.github.io/coleta-bip-a-bip/";
+  var INTERVALO_CHECAGEM_MS = 15 * 60 * 1e3;
+  var viaArquivo = location.protocol === "file:";
+  var registro = null;
+  function ocupado() {
+    if (document.querySelector(".modal-overlay")) return true;
+    try {
+      return typeof window.__bipOcupado === "function" && window.__bipOcupado();
+    } catch (e) {
+      return false;
+    }
+  }
+  async function atualizarAgora() {
+    try {
+      if (registro) await registro.update();
+      if (window.caches) {
+        const nomes = await caches.keys();
+        if (navigator.onLine) await Promise.all(nomes.filter((n) => n.startsWith("bipabip-")).map((n) => caches.delete(n)));
+      }
+    } catch (e) {
+    }
+    window.location.reload();
+  }
+  function mostrarAvisoNovaVersao(versaoNova) {
+    if (document.getElementById("avisoNovaVersao")) return;
+    const barra = document.createElement("div");
+    barra.id = "avisoNovaVersao";
+    barra.className = "aviso-versao";
+    const texto = document.createElement("span");
+    texto.textContent = viaArquivo ? `Nova versão disponível (${versaoNova}). Este computador abre o app de uma pasta — peça ao gerente para atualizar a pasta.` : "Nova versão disponível.";
+    barra.appendChild(texto);
+    if (!viaArquivo) {
+      const botao = document.createElement("button");
+      botao.className = "primary";
+      botao.textContent = "Atualizar";
+      botao.addEventListener("click", atualizarAgora);
+      barra.appendChild(botao);
+    }
+    document.body.prepend(barra);
+  }
+  async function checarVersaoPublicada() {
+    try {
+      const url = (viaArquivo ? URL_PUBLICADA : "") + "versao.json";
+      const resposta = await fetch(url, { cache: "no-store" });
+      if (!resposta.ok) return;
+      const publicada = await resposta.json();
+      if (!publicada.build || publicada.build === BUILD) return;
+      if (registro) registro.update().catch(() => {
+      });
+      mostrarAvisoNovaVersao(publicada.versao);
+    } catch (e) {
+    }
+  }
+  if ("serviceWorker" in navigator && !viaArquivo) {
+    let tinhaControlador = !!navigator.serviceWorker.controller;
+    let jaRecarregou = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (!tinhaControlador) {
+        tinhaControlador = true;
+        return;
+      }
+      if (jaRecarregou) return;
+      if (ocupado()) {
+        mostrarAvisoNovaVersao("");
+        return;
+      }
+      jaRecarregou = true;
+      window.location.reload();
+    });
     window.addEventListener("load", () => {
       navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then((reg) => {
+        registro = reg;
         reg.update().catch(() => {
         });
       }).catch(() => {
       });
     });
-    let jaRecarregouPorAtualizacao = false;
-    navigator.serviceWorker.addEventListener("controllerchange", () => {
-      if (jaRecarregouPorAtualizacao) return;
-      jaRecarregouPorAtualizacao = true;
-      window.location.reload();
-    });
   }
+  window.addEventListener("load", () => {
+    checarVersaoPublicada();
+    setInterval(checarVersaoPublicada, INTERVALO_CHECAGEM_MS);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) checarVersaoPublicada();
+    });
+  });
 
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/util.js
+  // js/src/util.js
   function carimboArquivo(data = /* @__PURE__ */ new Date()) {
     const p = (n) => String(n).padStart(2, "0");
     return data.getFullYear().toString() + p(data.getMonth() + 1) + p(data.getDate()) + "_" + p(data.getHours()) + p(data.getMinutes()) + p(data.getSeconds());
   }
   function formatarDataHora(iso) {
-    if (!iso) return "\u2014";
+    if (!iso) return "—";
     const d = new Date(iso);
     const p = (n) => String(n).padStart(2, "0");
     return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
@@ -32,7 +105,7 @@
     return String(texto || "SEM_NOME").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-zA-Z0-9]+/g, "_").replace(/^_+|_+$/g, "").toUpperCase() || "SEM_NOME";
   }
 
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/db.js
+  // js/src/db.js
   var DB_NAME = "bipabip_db";
   var DB_VERSION = 2;
   var _dbPromise = null;
@@ -79,7 +152,7 @@
       let resultado;
       t.oncomplete = () => resolve(resultado);
       t.onerror = () => reject(t.error);
-      t.onabort = () => reject(t.error || new Error("Transa\xE7\xE3o abortada"));
+      t.onabort = () => reject(t.error || new Error("Transação abortada"));
       Promise.resolve(executor(t)).then((r) => {
         resultado = r;
       }).catch((e) => {
@@ -149,7 +222,7 @@
     });
   }
 
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/ui.js
+  // js/src/ui.js
   function toast(mensagem, tipo = "") {
     const container = document.getElementById("toastContainer") || document.body;
     const el = document.createElement("div");
@@ -187,7 +260,7 @@
     });
   }
 
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/csv.js
+  // js/src/csv.js
   function paraCampoCSV(valor) {
     const s = valor === null || valor === void 0 ? "" : String(valor);
     if (/[",\n\r;]/.test(s)) {
@@ -201,7 +274,7 @@
     return cabecalho + "\r\n" + corpo + (corpo ? "\r\n" : "");
   }
 
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/zip.js
+  // js/src/zip.js
   var enc = new TextEncoder();
   function crc32(bytes) {
     let c = ~0;
@@ -294,7 +367,7 @@
     return new Blob([...localParts, cdBytes, eocd], { type: "application/zip" });
   }
 
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/exportarSessao.js
+  // js/src/exportarSessao.js
   function nomeBaseSessao(sessao) {
     return `SESSAO_${limparParaArquivo(sessao.setor)}_${limparParaArquivo(sessao.operador)}_${carimboArquivo(new Date(sessao.fim || sessao.inicio))}`;
   }
@@ -348,7 +421,7 @@
     setTimeout(() => URL.revokeObjectURL(url), 1e4);
   }
 
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/auth.js
+  // js/src/auth.js
   var CHAVE_HASH = "senhaGerenteHash";
   var CHAVE_SALT = "senhaGerenteSalt";
   function paraHex(buffer) {
@@ -380,7 +453,7 @@
     return hash === hashArmazenado;
   }
 
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/authGate.js
+  // js/src/authGate.js
   function montarGateSenha({ viewLoginId = "view-login", onLiberado }) {
     const viewLogin = document.getElementById(viewLoginId);
     const inputSenha = document.getElementById("inputSenha");
@@ -394,7 +467,7 @@
     async function iniciar() {
       modoDefinirSenha = !await senhaGerenteConfigurada();
       if (modoDefinirSenha) {
-        loginInstrucao.textContent = "Nenhuma senha definida ainda. Crie a senha de acesso \xE0 \xE1rea do Gerente (s\xF3 ela mostra valores em R$).";
+        loginInstrucao.textContent = "Nenhuma senha definida ainda. Crie a senha de acesso à área do Gerente (só ela mostra valores em R$).";
         lblSenha.textContent = "Nova senha";
         campoConfirmarSenha.classList.remove("hidden");
         btnEntrar.textContent = "Definir e entrar";
@@ -418,7 +491,7 @@
       }
       if (modoDefinirSenha) {
         if (senha !== inputSenhaConfirmar.value) {
-          loginErro.textContent = "As senhas n\xE3o conferem.";
+          loginErro.textContent = "As senhas não conferem.";
           return;
         }
         await definirSenhaGerente(senha);
@@ -446,7 +519,7 @@
     iniciar();
   }
 
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/historico.js
+  // js/src/historico.js
   var todasSessoes = [];
   var sessaoSelecionada = null;
   var viewLista = document.getElementById("view-lista");
@@ -476,10 +549,10 @@
       <td>${s.setor}</td><td>${s.operador}</td>
       <td>${formatarDataHora(s.inicio)}</td><td>${formatarDataHora(s.fim)}</td>
       <td>${s.maquina}</td>
-      <td><button data-abrir="${s.id}" class="ghost">Abrir \u2192</button></td>
-      <td><button data-excluir="${s.id}" class="danger">\u{1F5D1}\uFE0F Excluir</button></td>
+      <td><button data-abrir="${s.id}" class="ghost">Abrir →</button></td>
+      <td><button data-excluir="${s.id}" class="danger">🗑️ Excluir</button></td>
     </tr>
-  `).join("") || '<tr><td colspan="8" style="color:var(--text-dim)">Nenhuma sess\xE3o encontrada.</td></tr>';
+  `).join("") || '<tr><td colspan="8" style="color:var(--text-dim)">Nenhuma sessão encontrada.</td></tr>';
     document.querySelectorAll("[data-abrir]").forEach((btn) => {
       btn.addEventListener("click", () => abrirDetalhe(btn.getAttribute("data-abrir")));
     });
@@ -499,17 +572,17 @@
     const desconhecidos = itens.filter((i) => String(i.chave).startsWith("DESCONHECIDO:"));
     const log = await obterLogSessao(sessaoId);
     document.getElementById("detalheResumo").innerHTML = `
-    <h2>${sessao.setor} \u2014 ${sessao.operador}</h2>
+    <h2>${sessao.setor} — ${sessao.operador}</h2>
     <span class="pill ${sessao.status}">${sessao.status}</span>
     <p style="color:var(--text-dim);margin-top:0.6em">
-      In\xEDcio: ${formatarDataHora(sessao.inicio)} \xB7 Fim: ${formatarDataHora(sessao.fim)} \xB7 Dispositivo: ${sessao.maquina}<br>
-      ID da sess\xE3o: <code>${sessao.id}</code>
+      Início: ${formatarDataHora(sessao.inicio)} · Fim: ${formatarDataHora(sessao.fim)} · Dispositivo: ${sessao.maquina}<br>
+      ID da sessão: <code>${sessao.id}</code>
     </p>
-    <p><b>${skus.length}</b> SKUs distintos \xB7 <b>${skus.reduce((a, i) => a + i.qtd, 0)}</b> unidades \xB7 <b>${desconhecidos.length}</b> desconhecidos</p>
+    <p><b>${skus.length}</b> SKUs distintos · <b>${skus.reduce((a, i) => a + i.qtd, 0)}</b> unidades · <b>${desconhecidos.length}</b> desconhecidos</p>
   `;
     document.getElementById("detalheItens").innerHTML = skus.map((i) => `<tr><td>${i.sku}</td><td>${i.descricao || ""}</td><td>${i.qtd}</td></tr>`).join("") || '<tr><td colspan="3" style="color:var(--text-dim)">Nenhum item.</td></tr>';
     document.getElementById("detalheDesconhecidos").innerHTML = desconhecidos.map((i) => `<tr><td>${i.ean}</td><td>${i.qtd}</td></tr>`).join("") || '<tr><td colspan="2" style="color:var(--text-dim)">Nenhum desconhecido.</td></tr>';
-    document.getElementById("detalheLog").innerHTML = log.map((r) => `<tr><td>${formatarDataHora(r.ts)}</td><td>${r.chave || "\u2014"}</td><td>${r.delta}</td><td>${r.origem}</td></tr>`).join("") || '<tr><td colspan="4" style="color:var(--text-dim)">Sem eventos.</td></tr>';
+    document.getElementById("detalheLog").innerHTML = log.map((r) => `<tr><td>${formatarDataHora(r.ts)}</td><td>${r.chave || "—"}</td><td>${r.delta}</td><td>${r.origem}</td></tr>`).join("") || '<tr><td colspan="4" style="color:var(--text-dim)">Sem eventos.</td></tr>';
     viewLista.classList.add("hidden");
     viewDetalhe.classList.remove("hidden");
   }
@@ -522,24 +595,31 @@
     await exportarArquivosSessao(sessaoSelecionada);
     toast("Arquivos reexportados.", "");
   });
+  document.getElementById("btnExcluirEsta").addEventListener("click", async () => {
+    if (!sessaoSelecionada) return;
+    if (!await excluirSessaoDaLista(sessaoSelecionada.id)) return;
+    sessaoSelecionada = null;
+    viewDetalhe.classList.add("hidden");
+    viewLista.classList.remove("hidden");
+  });
   var PALAVRA_CONFIRMACAO = "APAGAR";
   async function confirmarExclusaoSessao(sessao) {
-    const avisoConsolidacao = sessao.status === "finalizada" ? '<p style="color:var(--danger)">Se esta sess\xE3o j\xE1 foi exportada (.zip) e importada no Consolidador, isso <b>n\xE3o desfaz</b> o que j\xE1 foi consolidado \u2014 s\xF3 remove o registro local deste dispositivo.</p>' : "";
+    const avisoConsolidacao = '<p style="color:var(--danger)">O que já foi exportado (.zip) ou consolidado <b>não é desfeito</b> — isso só remove o registro local deste dispositivo.</p>';
     const confirmado = await abrirModal(`
-    <h3 style="color:var(--danger)">\u{1F5D1}\uFE0F Excluir esta sess\xE3o</h3>
+    <h3 style="color:var(--danger)">🗑️ Excluir esta sessão</h3>
     <p style="color:var(--text-dim)">
-      <b>${sessao.setor}</b> \u2014 ${sessao.operador} (${formatarDataHora(sessao.inicio)}, status: ${sessao.status})
+      <b>${sessao.setor}</b> — ${sessao.operador} (${formatarDataHora(sessao.inicio)}, status: ${sessao.status})
     </p>
-    <p style="color:var(--text-dim)">Apaga a contagem e o log desta sess\xE3o espec\xEDfica. Nenhuma outra sess\xE3o, nem a base de produtos, \xE9 afetada.</p>
+    <p style="color:var(--text-dim)">Apaga a contagem e o log desta sessão específica. Nenhuma outra sessão, nem a base de produtos, é afetada.</p>
     ${avisoConsolidacao}
-    <p style="color:var(--danger);font-weight:700">Esta a\xE7\xE3o n\xE3o pode ser desfeita.</p>
+    <p style="color:var(--danger);font-weight:700">Esta ação não pode ser desfeita.</p>
     <div class="field">
       <label>Digite <b>${PALAVRA_CONFIRMACAO}</b> para confirmar</label>
       <input type="text" id="inputConfirmarExclusao" autocomplete="off">
     </div>
     <div class="row" style="margin-top:1em">
       <button data-acao="nao" class="ghost">Cancelar</button>
-      <button data-acao="sim" class="danger" disabled>Excluir sess\xE3o</button>
+      <button data-acao="sim" class="danger" disabled>Excluir sessão</button>
     </div>
   `, {
       onAbrir(overlay, fechar) {
@@ -559,11 +639,12 @@
   }
   async function excluirSessaoDaLista(sessaoId) {
     const sessao = todasSessoes.find((s) => s.id === sessaoId);
-    if (!sessao) return;
+    if (!sessao) return false;
     const ok = await confirmarExclusaoSessao(sessao);
-    if (!ok) return;
+    if (!ok) return false;
     await excluirSessao(sessaoId);
-    toast("Sess\xE3o exclu\xEDda.", "");
+    toast("Sessão excluída.", "");
     await carregar();
+    return true;
   }
 })();

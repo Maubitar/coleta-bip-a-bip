@@ -6,19 +6,39 @@ import { toast, confirmar } from './ui.js';
 import { exportarBackupAgora } from './backup.js';
 import { senhaGerenteConfigurada, definirSenhaGerente, verificarSenhaGerente } from './auth.js';
 import { normalizarBaseProdutos } from './baseProdutos.js';
+import { renderizarStatusBase } from './statusBase.js';
 
 const CHAVE_DISPOSITIVO_LS = 'bipabip_maquina_id';
 
-async function textoStatusBase() {
-  const total = await contarProdutos();
-  if (total === 0) return '<span style="color:var(--warn)">Nenhuma base importada.</span>';
-  const produtos = await obterTodosProdutos();
-  const skusDistintos = new Set(produtos.map((p) => p.sku)).size;
-  return `Base atual: <b>${skusDistintos}</b> produtos (<b>${total}</b> códigos de barras mapeados, incluindo alternativos).`;
+async function renderizarBase() {
+  await renderizarStatusBase([document.getElementById('statusBaseAtual')]);
+  const info = await getConfig('baseImportInfo', null);
+  const el = document.getElementById('resumoImportacao');
+  el.classList.toggle('hidden', !info || (await contarProdutos()) === 0);
+  if (!info) return;
+  const n = (v) => Number(v || 0).toLocaleString('pt-BR');
+  const linhas = [
+    ['Total de SKUs', info.totalSkus],
+    ['Com custo', info.comCusto],
+    ['Com preço de venda', info.comVenda],
+    ['Sem custo', info.semCusto],
+    ['Sem preço de venda', info.semVenda],
+    ['Inativos ignorados', info.inativosIgnorados],
+    ['Códigos de barras (total)', info.totalEans],
+    ['Códigos alternativos (EAN 2 a 4)', info.eansAlternativos],
+  ];
+  if (info.semSkuIgnorados) linhas.push(['Linhas sem código interno ou EAN (ignoradas)', info.semSkuIgnorados]);
+  if (info.semCodigo) linhas.push(['Produtos sem código de barras que bipe', info.semCodigo]);
+  let html = `<h3>Resumo da última importação</h3><p style="color:var(--text-dim)">${formatarDataHora(info.em)} — ${info.arquivo}</p>` +
+    '<table class="tabela-resumo"><tbody>' + linhas.map(([r, v]) => `<tr><td>${r}</td><td><b>${n(v)}</b></td></tr>`).join('') + '</tbody></table>';
+  if (info.eansRepetidos && info.eansRepetidos.length) {
+    html += `<p style="color:var(--warn);margin-top:0.8em">${info.eansRepetidos.length} código(s) de barras aparecem em mais de um produto no Onepet: ${info.eansRepetidos.join(', ')}. Vale a pena conferir o cadastro.</p>`;
+  }
+  el.innerHTML = html;
 }
 
 async function iniciar() {
-  document.getElementById('statusBaseAtual').innerHTML = await textoStatusBase();
+  await renderizarBase();
 
   document.getElementById('inputNomeDispositivo').value = nomeDispositivoPadrao();
 
@@ -85,9 +105,9 @@ document.getElementById('inputBaseProdutos').addEventListener('change', async (e
     return;
   }
 
-  const skusDistintos = new Set(resultado.produtos.map((p) => p.sku)).size;
+  const skusDistintos = resultado.resumo.totalSkus;
   const nomeFormato = resultado.formato === 'onepet' ? 'Onepet (nativo)' : 'simples (ean,sku,descricao,custo,venda)';
-  let msg = `Formato detectado: ${nomeFormato}. Importar ${skusDistintos} produtos (${resultado.produtos.length} códigos de barras, incluindo alternativos)? Isso substitui totalmente a base atual.`;
+  let msg = `Formato detectado: ${nomeFormato}. Importar ${skusDistintos} produtos (${resultado.resumo.totalEans} códigos de barras, incluindo alternativos)? Isso substitui totalmente a base atual. As contagens já feitas não são apagadas.`;
   if (resultado.ignoradosInativos > 0) msg += ` ${resultado.ignoradosInativos} linha(s) com status diferente de "Ativo" foram ignoradas.`;
   if (resultado.ignoradosSemSku > 0) msg += ` ${resultado.ignoradosSemSku} linha(s) sem SKU/EAN foram ignoradas.`;
 
@@ -95,8 +115,16 @@ document.getElementById('inputBaseProdutos').addEventListener('change', async (e
   if (!ok) { ev.target.value = ''; return; }
 
   await importarProdutos(resultado.produtos);
-  toast(`${skusDistintos} produtos importados (${resultado.produtos.length} códigos de barras).`, '');
-  document.getElementById('statusBaseAtual').innerHTML = await textoStatusBase();
+  await setConfig('baseImportInfo', {
+    ...resultado.resumo,
+    em: new Date().toISOString(),
+    arquivo: file.name,
+    formato: resultado.formato,
+    inativosIgnorados: resultado.ignoradosInativos,
+    semSkuIgnorados: resultado.ignoradosSemSku,
+  });
+  toast(`${skusDistintos} produtos importados (${resultado.resumo.totalEans} códigos de barras).`, '');
+  await renderizarBase();
   ev.target.value = '';
 });
 

@@ -5,20 +5,17 @@
 // para cachear. Cada arquivo .js abaixo já é um pacote único (sem dependências soltas) —
 // gerado a partir de js/src/ (ver js/src/ para o código-fonte editável).
 //
-// IMPORTANTE: sempre que este arquivo for publicado com QUALQUER mudança de código em
-// outro lugar do app, incremente CACHE_NAME (ex.: v4 -> v5). O navegador só detecta que
-// existe uma versão nova do Service Worker comparando o CONTEÚDO deste arquivo byte a
-// byte — se ele ficar idêntico entre deploys, a atualização nunca é percebida, mesmo que
-// o resto do código tenha mudado (foi exatamente isso que deixou dispositivos presos numa
-// versão antiga por semanas). A estratégia de rede abaixo (network-first) já reduz bastante
-// esse risco mesmo se o bump for esquecido, mas o bump continua sendo a garantia real.
-const CACHE_NAME = 'bipabip-v4';
+// IMPORTANTE: rode "node build.mjs" antes de publicar. Ele grava um CACHE_NAME novo sempre que
+// qualquer arquivo do app muda. O navegador só percebe que há versão nova porque o conteúdo
+// deste arquivo mudou — foi a falta disso que deixou computadores presos numa versão antiga.
+const CACHE_NAME = 'bipabip-2.0.0-24999a8';
 const ARQUIVOS = [
   './',
   './index.html',
   './coleta.html',
   './consolidador.html',
   './corrigir.html',
+  './dashboard.html',
   './historico.html',
   './config.html',
   './css/style.css',
@@ -28,6 +25,8 @@ const ARQUIVOS = [
   './js/corrigir.js',
   './js/historico.js',
   './js/config.js',
+  './js/dashboard.js',
+  './versao.json',
   './manifest.webmanifest',
   './icons/icon.svg',
 ];

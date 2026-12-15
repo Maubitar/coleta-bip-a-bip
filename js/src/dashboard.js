@@ -1,0 +1,254 @@
+// Dashboard do Estoque — Área do Gerente (protegida por senha). Só aqui e no Consolidador
+// aparecem valores em R$.
+import './swRegistro.js';
+import { obterTodosProdutos } from './db.js';
+import { montarGateSenha } from './authGate.js';
+import { analisar, prioridades, textoResumo, formatarQtd, formatarPct, textoSetores } from './analise.js';
+import { carregarSessoesDoDispositivo, obterConsolidacao } from './fontes.js';
+import { obterStatusBase, htmlStatusBase } from './statusBase.js';
+import { formatarMoeda, formatarDataHora, baixarArquivo, carimboArquivo } from './util.js';
+import { toast } from './ui.js';
+
+const MAX_PRIORIDADE_TELA = 500;
+const MAX_PRIORIDADE_IMPRESSAO = 50;
+
+const $ = (id) => document.getElementById(id);
+const esc = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+let produtos = [];
+let sessoesDispositivo = [];
+let consolidacao = null;
+const desmarcadas = new Set(); // sessões deste computador que o gerente tirou da conta
+let resultado = null;
+let contexto = { sessoes: 0, fonte: '' };
+
+montarGateSenha({
+  onLiberado: async () => {
+    $('view-dashboard').classList.remove('hidden');
+    await carregar();
+    $('selectFonte').value = consolidacao ? 'consolidado' : 'dispositivo';
+    await renderizar();
+  },
+});
+
+async function carregar() {
+  [produtos, sessoesDispositivo, consolidacao] = await Promise.all([
+    obterTodosProdutos(), carregarSessoesDoDispositivo(), obterConsolidacao(),
+  ]);
+}
+
+function sessoesSelecionadas() {
+  if ($('selectFonte').value === 'consolidado') return consolidacao ? consolidacao.sessoes : [];
+  return sessoesDispositivo.filter((s) => !desmarcadas.has(s.id));
+}
+
+function renderizarFonte() {
+  const dispositivo = $('selectFonte').value === 'dispositivo';
+  $('listaSessoes').classList.toggle('hidden', !dispositivo);
+  $('infoConsolidado').classList.toggle('hidden', dispositivo);
+
+  if (!dispositivo) {
+    $('infoConsolidado').innerHTML = consolidacao
+      ? `${consolidacao.sessoes.length} sessão(ões) importadas em ${formatarDataHora(consolidacao.em)}. Para trocar, selecione os arquivos de novo no <a href="consolidador.html">Consolidador</a>.`
+      : 'Nada importado ainda. Selecione os arquivos .zip no <a href="consolidador.html">Consolidador</a> e volte aqui.';
+    return;
+  }
+  $('listaSessoes').innerHTML = sessoesDispositivo.map((s) => `
+    <label class="opcao">
+      <input type="checkbox" data-sessao="${esc(s.id)}" ${desmarcadas.has(s.id) ? '' : 'checked'}>
+      <span><span class="pill ${esc(s.status)}">${esc(s.status)}</span> <b>${esc(s.setor)}</b> — ${esc(s.operador)} · ${formatarDataHora(s.inicio)}</span>
+    </label>`).join('') || '<p style="color:var(--text-dim)">Nenhuma sessão neste computador.</p>';
+  $('listaSessoes').querySelectorAll('[data-sessao]').forEach((el) => {
+    el.addEventListener('change', () => {
+      if (el.checked) desmarcadas.delete(el.dataset.sessao); else desmarcadas.add(el.dataset.sessao);
+      renderizar();
+    });
+  });
+}
+
+const tabela = (id, linhas, colunas, vazio = 'Sem dados.') => {
+  $(id).innerHTML = linhas.join('') || `<tr><td colspan="${colunas}" style="color:var(--text-dim)">${vazio}</td></tr>`;
+};
+
+const linhaValor = (l, classe = '') =>
+  `<tr class="${classe}"><td>${esc(l.nome)}</td><td>${formatarQtd(l.unidades)}</td><td>${formatarMoeda(l.custo)}</td><td>${formatarMoeda(l.venda)}</td><td>${formatarMoeda(l.margem)}</td></tr>`;
+
+const blocoNumeros = (pares) =>
+  `<div class="numeros">${pares.map(([rotulo, valor]) => `<div><div class="rotulo">${rotulo}</div><div class="valor">${valor}</div></div>`).join('')}</div>`;
+
+async function renderizar() {
+  renderizarFonte();
+  const consolidado = $('selectFonte').value === 'consolidado';
+  const sessoes = sessoesSelecionadas();
+  contexto = { sessoes: sessoes.length, fonte: consolidado ? 'arquivos .zip importados no Consolidador' : 'sessões deste computador' };
+
+  resultado = analisar({
+    sessoes,
+    produtos,
+    desconhecidos: consolidado ? (consolidacao ? consolidacao.desconhecidos : []) : sessoes.flatMap((s) => s.desconhecidos),
+    estoqueManual: consolidado && consolidacao ? consolidacao.estoqueManual : null,
+  });
+  const r = resultado;
+
+  const temAlgo = r.totais.skus > 0 || r.desconhecidos.distintos > 0;
+  $('conteudo').classList.toggle('hidden', !temAlgo);
+  $('vazio').classList.toggle('hidden', temAlgo);
+  $('cabecalhoImpressao').textContent = `Gerado em ${new Date().toLocaleString('pt-BR')} · ${sessoes.length} sessão(ões) · fonte: ${contexto.fonte}${r.parcial ? ' · VALORES PARCIAIS' : ''}`;
+
+  const status = await obterStatusBase();
+  let avisos = status.tipo === 'sem-base'
+    ? '<div class="aviso-base erro">⚠ BASE NÃO IMPORTADA neste computador.<small>Sem a base não há descrição, grupo, cobertura nem referência do Onepet. Importe em Configurações.</small></div>'
+    : htmlStatusBase(status, { somenteProblemas: true });
+  if (r.parcial) avisos += '<div class="aviso-base atencao">Valores PARCIAIS: há sessão ainda em andamento na soma.</div>';
+  $('avisos').innerHTML = avisos;
+  if (!temAlgo) return;
+
+  $('seloParcial').classList.toggle('hidden', !r.parcial);
+  $('vCusto').textContent = formatarMoeda(r.totais.custo);
+  $('vVenda').textContent = formatarMoeda(r.totais.venda);
+  $('vMargem').textContent = formatarMoeda(r.totais.margem);
+  $('vMargemPct').textContent = formatarPct(r.totais.margemPct);
+
+  const c = r.cobertura;
+  $('blocoCobertura').innerHTML = c.skusBase
+    ? blocoNumeros([
+      ['SKUs contados', `${formatarQtd(c.skusContados)} de ${formatarQtd(c.skusBase)} (${formatarPct(c.pctSkus)})`],
+      ['SKUs que faltam', formatarQtd(c.faltam)],
+      ['Valor de custo da base já contado', formatarPct(c.pctValor)],
+      ['Falta contar (valor no Onepet)', formatarMoeda(c.valorFalta)],
+    ]) + `<p class="nota">Dos que faltam, ${formatarQtd(c.faltamComEstoque)} têm estoque no Onepet. Valor da base: ${formatarMoeda(c.valorBase)} (estoque negativo conta como zero).${c.skusFora ? ` ${c.skusFora} SKU(s) contados não estão na base deste computador.` : ''}</p>`
+    : '<p class="nota">Base de produtos não importada neste computador.</p>';
+
+  const o = r.onepet;
+  $('blocoOnepet').innerHTML = o.disponivel
+    ? blocoNumeros([
+      ['Estoque segundo o Onepet', formatarMoeda(o.valorSistema)],
+      ['Estoque contado', formatarMoeda(o.valorContado)],
+      ['Sobras (itens contados)', `+${formatarMoeda(o.sobras)}`],
+      ['Faltas (itens contados)', formatarMoeda(o.faltas)],
+      ['Ainda não contados', formatarMoeda(o.naoContados)],
+      ['Saldo líquido (contado − Onepet)', `${o.saldo > 0 ? '+' : ''}${formatarMoeda(o.saldo)}`],
+    ]) + `<p class="nota">Saldo líquido = sobras + faltas + ainda não contados. Enquanto o balanço não termina, "ainda não contados" é só o que falta passar no leitor.${o.negativos ? ` ${o.negativos} produto(s) estão com estoque negativo no Onepet (${formatarMoeda(o.valorNegativos)}).` : ''}</p>`
+    : '<p class="nota">Sem a coluna Estoque do Onepet neste computador — importe o relatório nativo em Configurações.</p>';
+
+  const total = { nome: 'TOTAL', unidades: r.totais.unidades, custo: r.totais.custo, venda: r.totais.venda, margem: r.totais.margem };
+  tabela('tSetor', r.porSetor.length ? [...r.porSetor.map((l) => linhaValor(l)), linhaValor(total, 'linha-total')] : [], 5);
+  tabela('tGrupo', r.porGrupo.map((l) => linhaValor(l)), 5);
+  tabela('tSubGrupo', r.porSubGrupo.map((l) => linhaValor(l)), 5);
+  tabela('tTop', r.top20.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.sku)}</td><td>${esc(l.descricao)}</td><td>${formatarQtd(l.qtd)}</td><td>${formatarMoeda(l.custoUnit)}</td><td>${formatarMoeda(l.custoTotal)}</td></tr>`), 6);
+
+  renderizarPrioridade();
+
+  const semPreco = [...new Map([...r.semCusto, ...r.semVenda].map((l) => [l.sku, l])).values()];
+  tabela('tSemPreco', semPreco.map((l) => `<tr><td>${esc(l.sku)}</td><td>${esc(l.descricao)}</td><td>${formatarQtd(l.qtd)}</td><td>${[l.semCusto ? 'custo' : '', l.semVenda ? 'preço de venda' : ''].filter(Boolean).join(' e ')}</td></tr>`), 4, 'Todos os itens contados têm custo e preço de venda.');
+
+  $('resumoDesconhecidos').textContent = `${r.desconhecidos.distintos} código(s) diferentes, ${formatarQtd(r.desconhecidos.unidades)} unidade(s). Ficam fora do valor.`;
+  tabela('tDesconhecidos', r.desconhecidos.lista.map((d) => `<tr><td>${esc(d.ean)}</td><td>${formatarQtd(d.qtd)}</td></tr>`), 2, 'Nenhum desconhecido.');
+
+  $('textoResumo').value = textoResumo(r, contexto);
+
+  $('notaLancar').textContent = `${r.listaOnepet.length} SKU(s), quantidade final somando todos os setores.${r.parcial ? ' ATENÇÃO: a contagem ainda não terminou — não lance estes números no Onepet.' : ''}`;
+  tabela('tLancar', r.listaOnepet.map((l) => `<tr><td>${esc(l.sku)}</td><td><b>${formatarQtd(l.qtd)}</b></td><td>${esc(l.descricao)}</td></tr>`), 3);
+}
+
+function renderizarPrioridade() {
+  if (!resultado.onepet.disponivel) {
+    tabela('tPrioridade', [], 7, 'Sem referência de estoque do Onepet neste computador.');
+    $('notaPrioridade').textContent = '';
+    return;
+  }
+  const linhas = prioridades(resultado, { incluirNaoContados: $('checkNaoContados').checked });
+  tabela('tPrioridade', linhas.slice(0, MAX_PRIORIDADE_TELA).map((l, i) => `<tr class="${i >= MAX_PRIORIDADE_IMPRESSAO ? 'nao-imprimir' : ''}"><td>${esc(l.sku)}</td><td>${esc(l.descricao)}</td><td>${formatarQtd(l.qtdContada)}</td><td>${formatarQtd(l.qtdSistema)}</td><td>${l.diffQtd > 0 ? '+' : ''}${formatarQtd(l.diffQtd)}</td><td><b>${formatarMoeda(l.diffValor)}</b></td><td>${esc(l.setores)}</td></tr>`), 7, 'Os itens contados batem com o Onepet.');
+  $('notaPrioridade').textContent = linhas.length > MAX_PRIORIDADE_IMPRESSAO
+    ? `${linhas.length} itens no total. A impressão/PDF leva os ${MAX_PRIORIDADE_IMPRESSAO} de maior impacto; o CSV leva todos.`
+    : '';
+}
+
+// ---------- CSV para Excel em português: separador ";" e vírgula decimal ----------
+const campo = (v) => {
+  const s = typeof v === 'number' ? String(Math.round(v * 1000) / 1000).replace('.', ',') : String(v ?? '');
+  return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+const paraCSV = (linhas) => linhas.map((l) => l.map(campo).join(';')).join('\r\n') + '\r\n';
+const reais = (n) => Math.round(n * 100) / 100;
+
+function csvDashboard() {
+  const r = resultado;
+  const l = [
+    ['Dashboard do Estoque', "Pet's Go"],
+    ['Gerado em', new Date().toLocaleString('pt-BR')],
+    ['Fonte', contexto.fonte],
+    ['Situação', r.parcial ? 'PARCIAL (sessão em andamento)' : 'Sessões finalizadas'],
+    [],
+    ['TOTAIS'],
+    ['Valor a custo', reais(r.totais.custo)],
+    ['Valor a venda', reais(r.totais.venda)],
+    ['Margem potencial (R$)', reais(r.totais.margem)],
+    ['Margem potencial (%)', reais(r.totais.margemPct)],
+    ['SKUs contados', r.totais.skus],
+    ['Unidades contadas', r.totais.unidades],
+    [],
+    ['COBERTURA'],
+    ['SKUs na base', r.cobertura.skusBase],
+    ['SKUs contados', r.cobertura.skusContados],
+    ['SKUs que faltam', r.cobertura.faltam],
+    ['% dos SKUs', reais(r.cobertura.pctSkus)],
+    ['% do valor de custo da base', reais(r.cobertura.pctValor)],
+  ];
+  if (r.onepet.disponivel) {
+    l.push([], ['REFERÊNCIA ONEPET (custo)'],
+      ['Segundo o Onepet', reais(r.onepet.valorSistema)],
+      ['Contado', reais(r.onepet.valorContado)],
+      ['Sobras (itens contados)', reais(r.onepet.sobras)],
+      ['Faltas (itens contados)', reais(r.onepet.faltas)],
+      ['Ainda não contados', reais(r.onepet.naoContados)],
+      ['Saldo líquido', reais(r.onepet.saldo)]);
+  }
+  const bloco = (titulo, dados) => {
+    l.push([], [titulo], ['Nome', 'Unidades', 'A custo', 'A venda', 'Margem']);
+    dados.forEach((d) => l.push([d.nome, d.unidades, reais(d.custo), reais(d.venda), reais(d.margem)]));
+  };
+  bloco('POR SETOR', [...r.porSetor, { nome: 'TOTAL', unidades: r.totais.unidades, custo: r.totais.custo, venda: r.totais.venda, margem: r.totais.margem }]);
+  bloco('POR GRUPO LINHA', r.porGrupo);
+  bloco('POR SUB GRUPO', r.porSubGrupo);
+
+  l.push([], ['TOP 20 POR VALOR A CUSTO'], ['SKU', 'Descrição', 'Qtd', 'Custo unit', 'A custo']);
+  r.top20.forEach((d) => l.push([d.sku, d.descricao, d.qtd, reais(d.custoUnit), reais(d.custoTotal)]));
+
+  l.push([], ['PRIORIDADE DE AJUSTE'], ['SKU', 'Descrição', 'Contado', 'Onepet', 'Diferença un', 'Diferença R$', 'Setor']);
+  prioridades(r, { incluirNaoContados: $('checkNaoContados').checked })
+    .forEach((d) => l.push([d.sku, d.descricao, d.qtdContada, d.qtdSistema, d.diffQtd, reais(d.diffValor), d.setores]));
+
+  l.push([], ['CONTADOS SEM CUSTO'], ['SKU', 'Descrição', 'Qtd']);
+  r.semCusto.forEach((d) => l.push([d.sku, d.descricao, d.qtd]));
+  l.push([], ['CONTADOS SEM PREÇO DE VENDA'], ['SKU', 'Descrição', 'Qtd']);
+  r.semVenda.forEach((d) => l.push([d.sku, d.descricao, d.qtd]));
+  l.push([], ['DESCONHECIDOS (fora do valor)'], ['EAN', 'Qtd']);
+  r.desconhecidos.lista.forEach((d) => l.push([d.ean, d.qtd]));
+
+  l.push([], ['TODOS OS SKUS CONTADOS'], ['SKU', 'Descrição', 'Qtd', 'A custo', 'A venda', 'Setor']);
+  [...r.porSku.values()].sort((a, b) => b.custoTotal - a.custoTotal)
+    .forEach((d) => l.push([d.sku, d.descricao, d.qtd, reais(d.custoTotal), reais(d.vendaTotal), textoSetores(d.setores)]));
+  return paraCSV(l);
+}
+
+$('selectFonte').addEventListener('change', () => renderizar());
+$('checkNaoContados').addEventListener('change', () => renderizarPrioridade());
+$('btnAtualizar').addEventListener('click', async () => { await carregar(); await renderizar(); toast('Números atualizados.', ''); });
+$('btnImprimir').addEventListener('click', () => window.print());
+$('btnExportarCSV').addEventListener('click', () => {
+  if (!resultado || !(resultado.totais.skus || resultado.desconhecidos.distintos)) { toast('Nada para exportar.', 'aviso'); return; }
+  baixarArquivo(`DASHBOARD_ESTOQUE_${resultado.parcial ? 'PARCIAL_' : ''}${carimboArquivo()}.csv`, csvDashboard());
+});
+$('btnExportarOnepet').addEventListener('click', () => {
+  if (!resultado || !resultado.listaOnepet.length) { toast('Nada para exportar.', 'aviso'); return; }
+  const csv = paraCSV([['sku', 'quantidade', 'descricao'], ...resultado.listaOnepet.map((d) => [d.sku, d.qtd, d.descricao])]);
+  baixarArquivo(`LANCAR_NO_ONEPET_${resultado.parcial ? 'PARCIAL_' : ''}${carimboArquivo()}.csv`, csv);
+});
+$('btnCopiarResumo').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText($('textoResumo').value); toast('Texto copiado.', ''); }
+  catch (e) { $('textoResumo').select(); toast('Selecionei o texto — use Ctrl+C.', 'aviso'); }
+});
+$('btnBaixarResumo').addEventListener('click', () => {
+  baixarArquivo(`RESUMO_BALANCO_${carimboArquivo()}.txt`, $('textoResumo').value, 'text/plain;charset=utf-8');
+});

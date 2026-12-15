@@ -28,7 +28,8 @@ Também é possível publicar este app no GitHub Pages (endereço público, ex.:
 4. No PC do gerente, abra **Consolidador** (pede senha — a primeira vez que abrir, cria a senha ali mesmo). Selecione todos os `.zip` das sessões do dia:
    - Mostra o **valor total do estoque a custo e a venda**, com detalhamento por setor (desconhecidos não entram nesse valor).
    - Opcional: importe `estoque_onepet_atual.csv` (`sku,qtd_sistema`) para ver a **divergência** entre o que foi contado e o que o Onepet tem registrado, em quantidade e em R$.
-   - "Gerar Resumo Inteligente do Balanço" monta um texto com os números principais, pronto pra copiar/baixar (a transformação por IA depende de um backend com a chave da Anthropic, que ainda não existe nesta versão — combinado com o Mauricio).
+   - "Gerar Resumo do Balanço" monta um texto com os números principais, pronto pra copiar/baixar (funciona sem internet).
+   - **💰 Dashboard do Estoque** (botão no topo): valor a custo e a venda, margem, cobertura, comparação com o Onepet, setores, grupos, Top 20, Prioridade de Ajuste e a lista "Pronto para lançar no Onepet". Funciona com as sessões deste computador (inclusive em andamento, marcadas como parciais) ou com os `.zip` importados. Exporta CSV e PDF (pela impressão do navegador).
    - "Gerar e baixar" → baixa 1 `.zip` com os 4 arquivos finais (sem valores em R$, só quantidade — mesmo formato de sempre).
 5. Abra `CONSOLIDADO_TOTAL_*.csv` e aplique manualmente no Onepet: SKU + quantidade final, um por um, na tela de ajuste.
 6. **Corrigir Código** (dentro da Área do Gerente, mesma senha): quando o código de barras físico do produto é diferente do EAN da nota fiscal, bipe o EAN físico → busque o produto certo por SKU/descrição → salva o mapeamento em `correcoes_ean.csv` (não mexe no `base_produtos.csv` original). A contagem passa a checar essa camada automaticamente antes de marcar como desconhecido.
@@ -46,8 +47,8 @@ Baixar 3-4 arquivos automaticamente de uma vez faz o Chrome bloquear os download
 
 O código-fonte editável fica em `js/src/*.js` (com `import`/`export`, organizado em módulos). Os arquivos que o navegador realmente carrega são `js/*.js` (ex.: `js/coleta.js`), gerados a partir de `js/src/` com [esbuild](https://esbuild.github.io/), num único arquivo por página, sem `import`/`export`. Isso existe porque o Chrome/Edge bloqueia (por CORS) o carregamento de módulos ES em páginas abertas via `file://` — sem esse empacotamento, o app não funcionaria com duplo-clique direto, e exigiria manter um servidor local rodando (o que já foi tentado e descartado por ser mais frágil e menos prático no dia a dia da loja). IndexedDB, que é toda a base de dados do app, funciona normalmente em `file://` — só os módulos ES é que não.
 
-Se editar algo em `js/src/`, é preciso rodar o build de novo para os arquivos em `js/*.js` refletirem a mudança (o `.bat` de abrir o app não faz isso sozinho). Quem for mexer no código pode pedir para o Claude Code refazer o empacotamento.
+Se editar algo em `js/src/` (ou em qualquer `.html`/CSS), rode **`node build.mjs`** antes de publicar: ele regenera `js/*.js`, carimba a versão, troca o `CACHE_NAME` do `sw.js` e grava `versao.json`. É isso que faz os computadores se atualizarem sozinhos. Para mudar o número da versão, edite `VERSAO` no `build.mjs`.
 
 ## Regra de ouro
 
-O estoque físico contado é a verdade. Este app **só conta e consolida** — nunca integra, nem calcula financeiro, nem mexe no Onepet sozinho. A aplicação final é sempre manual, feita pelo gerente.
+O estoque físico contado é a verdade. Este app **só conta e consolida** — nunca integra nem mexe no Onepet sozinho (os valores em R$ são só para leitura do gerente). A aplicação final é sempre manual, feita pelo gerente.

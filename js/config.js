@@ -1,29 +1,102 @@
 // Gerado automaticamente a partir de js/src/config.js — não editar direto. Ver js/src/.
 (() => {
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/swRegistro.js
-  if ("serviceWorker" in navigator) {
+  // js/src/versao.js
+  var BUILD = "24999a8";
+
+  // js/src/swRegistro.js
+  var URL_PUBLICADA = "https://maubitar.github.io/coleta-bip-a-bip/";
+  var INTERVALO_CHECAGEM_MS = 15 * 60 * 1e3;
+  var viaArquivo = location.protocol === "file:";
+  var registro = null;
+  function ocupado() {
+    if (document.querySelector(".modal-overlay")) return true;
+    try {
+      return typeof window.__bipOcupado === "function" && window.__bipOcupado();
+    } catch (e) {
+      return false;
+    }
+  }
+  async function atualizarAgora() {
+    try {
+      if (registro) await registro.update();
+      if (window.caches) {
+        const nomes = await caches.keys();
+        if (navigator.onLine) await Promise.all(nomes.filter((n) => n.startsWith("bipabip-")).map((n) => caches.delete(n)));
+      }
+    } catch (e) {
+    }
+    window.location.reload();
+  }
+  function mostrarAvisoNovaVersao(versaoNova) {
+    if (document.getElementById("avisoNovaVersao")) return;
+    const barra = document.createElement("div");
+    barra.id = "avisoNovaVersao";
+    barra.className = "aviso-versao";
+    const texto = document.createElement("span");
+    texto.textContent = viaArquivo ? `Nova versão disponível (${versaoNova}). Este computador abre o app de uma pasta — peça ao gerente para atualizar a pasta.` : "Nova versão disponível.";
+    barra.appendChild(texto);
+    if (!viaArquivo) {
+      const botao = document.createElement("button");
+      botao.className = "primary";
+      botao.textContent = "Atualizar";
+      botao.addEventListener("click", atualizarAgora);
+      barra.appendChild(botao);
+    }
+    document.body.prepend(barra);
+  }
+  async function checarVersaoPublicada() {
+    try {
+      const url = (viaArquivo ? URL_PUBLICADA : "") + "versao.json";
+      const resposta = await fetch(url, { cache: "no-store" });
+      if (!resposta.ok) return;
+      const publicada = await resposta.json();
+      if (!publicada.build || publicada.build === BUILD) return;
+      if (registro) registro.update().catch(() => {
+      });
+      mostrarAvisoNovaVersao(publicada.versao);
+    } catch (e) {
+    }
+  }
+  if ("serviceWorker" in navigator && !viaArquivo) {
+    let tinhaControlador = !!navigator.serviceWorker.controller;
+    let jaRecarregou = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (!tinhaControlador) {
+        tinhaControlador = true;
+        return;
+      }
+      if (jaRecarregou) return;
+      if (ocupado()) {
+        mostrarAvisoNovaVersao("");
+        return;
+      }
+      jaRecarregou = true;
+      window.location.reload();
+    });
     window.addEventListener("load", () => {
       navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then((reg) => {
+        registro = reg;
         reg.update().catch(() => {
         });
       }).catch(() => {
       });
     });
-    let jaRecarregouPorAtualizacao = false;
-    navigator.serviceWorker.addEventListener("controllerchange", () => {
-      if (jaRecarregouPorAtualizacao) return;
-      jaRecarregouPorAtualizacao = true;
-      window.location.reload();
-    });
   }
+  window.addEventListener("load", () => {
+    checarVersaoPublicada();
+    setInterval(checarVersaoPublicada, INTERVALO_CHECAGEM_MS);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) checarVersaoPublicada();
+    });
+  });
 
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/util.js
+  // js/src/util.js
   function carimboArquivo(data = /* @__PURE__ */ new Date()) {
     const p = (n) => String(n).padStart(2, "0");
     return data.getFullYear().toString() + p(data.getMonth() + 1) + p(data.getDate()) + "_" + p(data.getHours()) + p(data.getMinutes()) + p(data.getSeconds());
   }
   function formatarDataHora(iso) {
-    if (!iso) return "\u2014";
+    if (!iso) return "—";
     const d = new Date(iso);
     const p = (n) => String(n).padStart(2, "0");
     return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
@@ -70,7 +143,7 @@
     return Number.isFinite(n) ? n : 0;
   }
 
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/db.js
+  // js/src/db.js
   var DB_NAME = "bipabip_db";
   var DB_VERSION = 2;
   var _dbPromise = null;
@@ -117,7 +190,7 @@
       let resultado;
       t.oncomplete = () => resolve(resultado);
       t.onerror = () => reject(t.error);
-      t.onabort = () => reject(t.error || new Error("Transa\xE7\xE3o abortada"));
+      t.onabort = () => reject(t.error || new Error("Transação abortada"));
       Promise.resolve(executor(t)).then((r) => {
         resultado = r;
       }).catch((e) => {
@@ -194,7 +267,7 @@
     });
   }
 
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/csv.js
+  // js/src/csv.js
   function parseCSV(texto) {
     if (texto.charCodeAt(0) === 65279) texto = texto.slice(1);
     const linhas = [];
@@ -275,7 +348,7 @@
     });
   }
 
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/ui.js
+  // js/src/ui.js
   function toast(mensagem, tipo = "") {
     const container = document.getElementById("toastContainer") || document.body;
     const el = document.createElement("div");
@@ -329,14 +402,14 @@
     });
   }
 
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/backup.js
+  // js/src/backup.js
   async function exportarBackupAgora() {
     const dump = await exportarBancoCompleto();
     baixarArquivo(`BACKUP_BIPABIP_${carimboArquivo()}.json`, JSON.stringify(dump), "application/json;charset=utf-8");
     await setConfig("ultimoBackupEm", (/* @__PURE__ */ new Date()).toISOString());
   }
 
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/auth.js
+  // js/src/auth.js
   var CHAVE_HASH = "senhaGerenteHash";
   var CHAVE_SALT = "senhaGerenteSalt";
   function paraHex(buffer) {
@@ -368,8 +441,8 @@
     return hash === hashArmazenado;
   }
 
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/baseProdutos.js
-  var COLUNAS_ONEPET = ["C\xF3d", "C\xF3digo de barras", "Nome", "Pre\xE7o Tabela", "Custo", "Estoque", "Status"];
+  // js/src/baseProdutos.js
+  var COLUNAS_ONEPET = ["Cód", "Código de barras", "Nome", "Preço Tabela", "Custo", "Estoque", "Status"];
   function detectarFormatoBase(linhas) {
     if (!linhas || linhas.length === 0) return "desconhecido";
     const colunas = Object.keys(linhas[0]);
@@ -377,8 +450,53 @@
     if (["ean", "sku"].every((c) => colunas.includes(c))) return "simples";
     return "desconhecido";
   }
-  function normalizarOnepet(linhas) {
+  function montarBase(registros) {
+    const porSku = /* @__PURE__ */ new Map();
+    registros.forEach((r) => {
+      const atual = porSku.get(r.sku);
+      if (atual) atual.eans.push(...r.eans);
+      else porSku.set(r.sku, { ...r, eans: [...r.eans] });
+    });
+    const donoDoEan = /* @__PURE__ */ new Map();
+    const repetidos = /* @__PURE__ */ new Set();
+    porSku.forEach((r, sku) => r.eans.forEach((ean) => {
+      if (donoDoEan.has(ean) && donoDoEan.get(ean) !== sku) repetidos.add(ean);
+      donoDoEan.set(ean, sku);
+    }));
     const produtos = [];
+    const skusComEan = /* @__PURE__ */ new Set();
+    donoDoEan.forEach((sku, ean) => {
+      const { eans, ...dados } = porSku.get(sku);
+      produtos.push({ ean, ...dados });
+      skusComEan.add(sku);
+    });
+    let semCodigo = 0;
+    porSku.forEach((r, sku) => {
+      if (skusComEan.has(sku)) return;
+      semCodigo++;
+      const { eans, ...dados } = r;
+      produtos.push({ ean: `SEM-EAN:${sku}`, ...dados });
+    });
+    const lista = [...porSku.values()];
+    const semCusto = lista.filter((r) => !(r.custo > 0)).length;
+    const semVenda = lista.filter((r) => !(r.venda > 0)).length;
+    return {
+      produtos,
+      resumo: {
+        totalSkus: porSku.size,
+        comCusto: porSku.size - semCusto,
+        comVenda: porSku.size - semVenda,
+        semCusto,
+        semVenda,
+        totalEans: donoDoEan.size,
+        eansAlternativos: donoDoEan.size - skusComEan.size,
+        semCodigo,
+        eansRepetidos: [...repetidos]
+      }
+    };
+  }
+  function normalizarOnepet(linhas) {
+    const registros = [];
     let ignoradosInativos = 0;
     let ignoradosSemSku = 0;
     for (const l of linhas) {
@@ -387,82 +505,130 @@
         ignoradosInativos++;
         continue;
       }
-      const sku = String(l["C\xF3d"] || "").trim();
+      const sku = String(l["Cód"] || "").trim();
       if (!sku) {
         ignoradosSemSku++;
         continue;
       }
-      const descricao = (l["Nome"] || "").trim();
-      const custo = parseNumeroBR(l["Custo"]);
-      const venda = parseNumeroBR(l["Pre\xE7o Tabela"]);
-      const estoque = parseNumeroBR(l["Estoque"]);
-      const grupoLinha = (l["Grupo linha"] || "").trim();
-      const subGrupo = (l["Sub grupo"] || "").trim();
-      const eans = [
-        l["C\xF3digo de barras"],
-        l["C\xF3digo de barras 2"],
-        l["C\xF3digo de barras 3"],
-        l["C\xF3digo de barras 4"]
-      ].map((e) => (e || "").trim()).filter(Boolean);
-      for (const ean of eans) {
-        produtos.push({ ean, sku, descricao, custo, venda, estoque, grupoLinha, subGrupo });
-      }
+      registros.push({
+        sku,
+        descricao: (l["Nome"] || "").trim(),
+        custo: parseNumeroBR(l["Custo"]),
+        venda: parseNumeroBR(l["Preço Tabela"]),
+        estoque: parseNumeroBR(l["Estoque"]),
+        grupoLinha: (l["Grupo linha"] || "").trim(),
+        subGrupo: (l["Sub grupo"] || "").trim(),
+        eans: [l["Código de barras"], l["Código de barras 2"], l["Código de barras 3"], l["Código de barras 4"]].map((e) => (e || "").trim()).filter(Boolean)
+      });
     }
-    return { produtos, ignoradosInativos, ignoradosSemSku };
+    return { ...montarBase(registros), ignoradosInativos, ignoradosSemSku };
   }
   function normalizarSimples(linhas) {
-    const produtos = [];
+    const registros = [];
     let ignoradosSemSku = 0;
     for (const l of linhas) {
       if (!l.ean || !l.sku) {
         ignoradosSemSku++;
         continue;
       }
-      produtos.push({
-        ean: l.ean,
-        sku: l.sku,
+      registros.push({
+        sku: String(l.sku).trim(),
         descricao: l.descricao || "",
         custo: parseNumeroBR(l.custo),
         venda: parseNumeroBR(l.venda),
         estoque: 0,
         grupoLinha: "",
-        subGrupo: ""
+        subGrupo: "",
+        eans: [String(l.ean).trim()]
       });
     }
-    return { produtos, ignoradosInativos: 0, ignoradosSemSku };
+    return { ...montarBase(registros), ignoradosInativos: 0, ignoradosSemSku };
   }
   function normalizarBaseProdutos(linhas) {
     const formato = detectarFormatoBase(linhas);
     const totalLinhasOriginais = linhas.length;
     if (formato === "onepet") return { formato, totalLinhasOriginais, ...normalizarOnepet(linhas) };
     if (formato === "simples") return { formato, totalLinhasOriginais, ...normalizarSimples(linhas) };
-    return { formato: "desconhecido", totalLinhasOriginais, produtos: [], ignoradosInativos: 0, ignoradosSemSku: 0 };
+    return { formato: "desconhecido", totalLinhasOriginais, produtos: [], resumo: null, ignoradosInativos: 0, ignoradosSemSku: 0 };
   }
 
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/config.js
-  var CHAVE_DISPOSITIVO_LS = "bipabip_maquina_id";
-  async function textoStatusBase() {
+  // js/src/statusBase.js
+  var DIAS_BASE_ANTIGA = 7;
+  async function obterStatusBase() {
     const total = await contarProdutos();
-    if (total === 0) return '<span style="color:var(--warn)">Nenhuma base importada.</span>';
-    const produtos = await obterTodosProdutos();
-    const skusDistintos = new Set(produtos.map((p) => p.sku)).size;
-    return `Base atual: <b>${skusDistintos}</b> produtos (<b>${total}</b> c\xF3digos de barras mapeados, incluindo alternativos).`;
+    if (total === 0) return { tipo: "sem-base", produtos: 0, em: null };
+    const info = await getConfig("baseImportInfo", null);
+    if (!info) {
+      const produtos = new Set((await obterTodosProdutos()).map((p) => p.sku)).size;
+      return { tipo: "sem-data", produtos, em: null };
+    }
+    const dias = (Date.now() - new Date(info.em).getTime()) / 864e5;
+    return { tipo: dias > DIAS_BASE_ANTIGA ? "antiga" : "ok", produtos: info.totalSkus, em: info.em, dias: Math.floor(dias) };
+  }
+  var milhar = (n) => Number(n).toLocaleString("pt-BR");
+  var dataCurta = (iso) => formatarDataHora(iso).slice(0, 16);
+  function htmlStatusBase(status, { somenteProblemas = false } = {}) {
+    if (status.tipo === "sem-base") {
+      return '<div class="aviso-base erro">⚠ BASE NÃO IMPORTADA — tudo vai cair como desconhecido.<small>Peça ao gerente para importar a base em Configurações.</small></div>';
+    }
+    if (status.tipo === "antiga") {
+      return `<div class="aviso-base atencao">Base importada em ${dataCurta(status.em)} — ${milhar(status.produtos)} produtos.<small>Ela tem ${status.dias} dias. Vale a pena reimportar do Onepet.</small></div>`;
+    }
+    if (status.tipo === "sem-data") {
+      return `<div class="aviso-base atencao">Base com ${milhar(status.produtos)} produtos, sem data de importação registrada.<small>Reimporte do Onepet em Configurações para registrar a data.</small></div>`;
+    }
+    if (somenteProblemas) return "";
+    return `<div class="aviso-base ok">✓ Base importada em ${dataCurta(status.em)} — ${milhar(status.produtos)} produtos.</div>`;
+  }
+  async function renderizarStatusBase(elementos, opcoes) {
+    const html = htmlStatusBase(await obterStatusBase(), opcoes);
+    elementos.filter(Boolean).forEach((el) => {
+      el.innerHTML = html;
+    });
+  }
+
+  // js/src/config.js
+  var CHAVE_DISPOSITIVO_LS = "bipabip_maquina_id";
+  async function renderizarBase() {
+    await renderizarStatusBase([document.getElementById("statusBaseAtual")]);
+    const info = await getConfig("baseImportInfo", null);
+    const el = document.getElementById("resumoImportacao");
+    el.classList.toggle("hidden", !info || await contarProdutos() === 0);
+    if (!info) return;
+    const n = (v) => Number(v || 0).toLocaleString("pt-BR");
+    const linhas = [
+      ["Total de SKUs", info.totalSkus],
+      ["Com custo", info.comCusto],
+      ["Com preço de venda", info.comVenda],
+      ["Sem custo", info.semCusto],
+      ["Sem preço de venda", info.semVenda],
+      ["Inativos ignorados", info.inativosIgnorados],
+      ["Códigos de barras (total)", info.totalEans],
+      ["Códigos alternativos (EAN 2 a 4)", info.eansAlternativos]
+    ];
+    if (info.semSkuIgnorados) linhas.push(["Linhas sem código interno ou EAN (ignoradas)", info.semSkuIgnorados]);
+    if (info.semCodigo) linhas.push(["Produtos sem código de barras que bipe", info.semCodigo]);
+    let html = `<h3>Resumo da última importação</h3><p style="color:var(--text-dim)">${formatarDataHora(info.em)} — ${info.arquivo}</p><table class="tabela-resumo"><tbody>` + linhas.map(([r, v]) => `<tr><td>${r}</td><td><b>${n(v)}</b></td></tr>`).join("") + "</tbody></table>";
+    if (info.eansRepetidos && info.eansRepetidos.length) {
+      html += `<p style="color:var(--warn);margin-top:0.8em">${info.eansRepetidos.length} código(s) de barras aparecem em mais de um produto no Onepet: ${info.eansRepetidos.join(", ")}. Vale a pena conferir o cadastro.</p>`;
+    }
+    el.innerHTML = html;
   }
   async function iniciar() {
-    document.getElementById("statusBaseAtual").innerHTML = await textoStatusBase();
+    await renderizarBase();
     document.getElementById("inputNomeDispositivo").value = nomeDispositivoPadrao();
     const modoQtd = await getConfig("modoQtdManualPadrao", "substituir");
     document.getElementById("selectModoQtd").value = modoQtd;
     const travarSetor = await getConfig("travarSetorNaSessao", true);
     document.getElementById("checkTravarSetor").checked = travarSetor;
     const ultimoBackup = await getConfig("ultimoBackupEm", null);
-    document.getElementById("infoUltimoBackup").textContent = ultimoBackup ? `\xDAltimo backup: ${formatarDataHora(ultimoBackup)}` : "Nenhum backup realizado ainda.";
+    document.getElementById("infoUltimoBackup").textContent = ultimoBackup ? `Último backup: ${formatarDataHora(ultimoBackup)}` : "Nenhum backup realizado ainda.";
     await renderizarSetoresCustom();
     await renderizarStatusSenhaGerente();
   }
   async function renderizarStatusSenhaGerente() {
     const configurada = await senhaGerenteConfigurada();
-    document.getElementById("statusSenhaGerente").textContent = configurada ? "Senha configurada. Para trocar, informe a senha atual e a nova." : "Nenhuma senha configurada \u2014 a \xC1rea do Gerente pedir\xE1 para criar uma na primeira vez que for aberta.";
+    document.getElementById("statusSenhaGerente").textContent = configurada ? "Senha configurada. Para trocar, informe a senha atual e a nova." : "Nenhuma senha configurada — a Área do Gerente pedirá para criar uma na primeira vez que for aberta.";
     document.getElementById("campoSenhaAtualConfig").classList.toggle("hidden", !configurada);
     document.getElementById("lblSenhaNovaConfig").textContent = configurada ? "Nova senha" : "Senha";
   }
@@ -477,7 +643,7 @@
       return;
     }
     if (nova !== novaConfirmar) {
-      erroEl.textContent = "As senhas n\xE3o conferem.";
+      erroEl.textContent = "As senhas não conferem.";
       return;
     }
     if (configurada) {
@@ -507,13 +673,13 @@
     }
     const resultado = normalizarBaseProdutos(linhas);
     if (resultado.formato === "desconhecido") {
-      toast("N\xE3o reconheci as colunas do arquivo. Esperado o export nativo do Onepet, ou o formato simples ean,sku,descricao,custo,venda.", "erro");
+      toast("Não reconheci as colunas do arquivo. Esperado o export nativo do Onepet, ou o formato simples ean,sku,descricao,custo,venda.", "erro");
       ev.target.value = "";
       return;
     }
-    const skusDistintos = new Set(resultado.produtos.map((p) => p.sku)).size;
+    const skusDistintos = resultado.resumo.totalSkus;
     const nomeFormato = resultado.formato === "onepet" ? "Onepet (nativo)" : "simples (ean,sku,descricao,custo,venda)";
-    let msg = `Formato detectado: ${nomeFormato}. Importar ${skusDistintos} produtos (${resultado.produtos.length} c\xF3digos de barras, incluindo alternativos)? Isso substitui totalmente a base atual.`;
+    let msg = `Formato detectado: ${nomeFormato}. Importar ${skusDistintos} produtos (${resultado.resumo.totalEans} códigos de barras, incluindo alternativos)? Isso substitui totalmente a base atual. As contagens já feitas não são apagadas.`;
     if (resultado.ignoradosInativos > 0) msg += ` ${resultado.ignoradosInativos} linha(s) com status diferente de "Ativo" foram ignoradas.`;
     if (resultado.ignoradosSemSku > 0) msg += ` ${resultado.ignoradosSemSku} linha(s) sem SKU/EAN foram ignoradas.`;
     const ok = await confirmar(msg);
@@ -522,36 +688,44 @@
       return;
     }
     await importarProdutos(resultado.produtos);
-    toast(`${skusDistintos} produtos importados (${resultado.produtos.length} c\xF3digos de barras).`, "");
-    document.getElementById("statusBaseAtual").innerHTML = await textoStatusBase();
+    await setConfig("baseImportInfo", {
+      ...resultado.resumo,
+      em: (/* @__PURE__ */ new Date()).toISOString(),
+      arquivo: file.name,
+      formato: resultado.formato,
+      inativosIgnorados: resultado.ignoradosInativos,
+      semSkuIgnorados: resultado.ignoradosSemSku
+    });
+    toast(`${skusDistintos} produtos importados (${resultado.resumo.totalEans} códigos de barras).`, "");
+    await renderizarBase();
     ev.target.value = "";
   });
   document.getElementById("btnSalvarDispositivo").addEventListener("click", () => {
     const nome = document.getElementById("inputNomeDispositivo").value.trim();
     if (!nome) {
-      toast("Nome n\xE3o pode ser vazio.", "erro");
+      toast("Nome não pode ser vazio.", "erro");
       return;
     }
     try {
       localStorage.setItem(CHAVE_DISPOSITIVO_LS, nome);
     } catch (e) {
     }
-    toast("Nome do dispositivo salvo. Sess\xF5es futuras usar\xE3o este nome.", "");
+    toast("Nome do dispositivo salvo. Sessões futuras usarão este nome.", "");
   });
   document.getElementById("btnSalvarPrefs").addEventListener("click", async () => {
     await setConfig("modoQtdManualPadrao", document.getElementById("selectModoQtd").value);
     await setConfig("travarSetorNaSessao", document.getElementById("checkTravarSetor").checked);
-    toast("Prefer\xEAncias salvas.", "");
+    toast("Preferências salvas.", "");
   });
   document.getElementById("btnBackupAgora").addEventListener("click", async () => {
     await exportarBackupAgora();
-    document.getElementById("infoUltimoBackup").textContent = `\xDAltimo backup: ${formatarDataHora((/* @__PURE__ */ new Date()).toISOString())}`;
+    document.getElementById("infoUltimoBackup").textContent = `Último backup: ${formatarDataHora((/* @__PURE__ */ new Date()).toISOString())}`;
     toast("Backup exportado.", "");
   });
   async function renderizarSetoresCustom() {
     const custom = await getConfig("setoresCustom", []);
     const div = document.getElementById("listaSetoresCustom");
-    div.innerHTML = custom.length ? custom.map((s, idx) => `<span class="pill finalizada" style="margin:0.2em">${s} <button data-remover="${idx}" class="ghost" style="padding:0 0.4em;font-size:0.7rem">\u2715</button></span>`).join("") : '<span style="color:var(--text-dim)">Nenhum setor adicional (usando os padr\xF5es: Dep\xF3sito, Loja, Banho e Tosa, Outros).</span>';
+    div.innerHTML = custom.length ? custom.map((s, idx) => `<span class="pill finalizada" style="margin:0.2em">${s} <button data-remover="${idx}" class="ghost" style="padding:0 0.4em;font-size:0.7rem">✕</button></span>`).join("") : '<span style="color:var(--text-dim)">Nenhum setor adicional (usando os padrões: Depósito, Loja, Banho e Tosa, Outros).</span>';
     div.querySelectorAll("[data-remover]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const idx = Number(btn.getAttribute("data-remover"));

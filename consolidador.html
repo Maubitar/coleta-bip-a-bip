@@ -33,6 +33,7 @@
 
 <div class="container hidden" id="view-consolidador">
   <div class="row" style="margin-bottom:1em">
+    <a href="dashboard.html" class="btn primary" style="text-decoration:none;text-align:center;font-size:1.2rem">💰 Dashboard do Estoque</a>
     <a href="corrigir.html" class="btn" style="text-decoration:none;text-align:center">🔧 Corrigir Código (EAN divergente)</a>
   </div>
   <div class="card">
@@ -51,14 +52,16 @@
 
   <div class="card hidden" id="cardDivergencia" style="border-color:var(--accent)">
     <h2>🎯 Prioridade de Ajuste no Onepet</h2>
-    <p style="color:var(--text-dim);font-size:0.82rem">O estoque do Onepet é sabidamente impreciso — é por isso que o balanço físico existe. Números grandes aqui são o resultado normal e esperado de contar o estoque físico de verdade. Esta lista é uma ferramenta para decidir <b>por onde começar</b> a aplicar os ajustes, ordenada do maior para o menor impacto financeiro (contado × preço de custo).</p>
+    <p style="color:var(--text-dim);font-size:0.82rem">O estoque do Onepet é sabidamente impreciso — é por isso que o balanço físico existe. Números grandes aqui são o resultado normal e esperado de contar o estoque físico de verdade. Esta lista é uma ferramenta para decidir <b>por onde começar</b> a aplicar os ajustes, ordenada do maior para o menor impacto financeiro, a preço de custo.</p>
+    <label class="opcao"><input type="checkbox" id="checkNaoContados"> Incluir produtos com estoque no Onepet que ainda não foram contados</label>
     <h3>Por SKU</h3>
     <div class="tabela-scroll">
       <table>
-        <thead><tr><th>SKU</th><th>Categoria</th><th>Qtd. contada</th><th>Qtd. Onepet</th><th>Diferença (qtd)</th><th>Custo unit. médio</th><th>Impacto financeiro (R$)</th></tr></thead>
+        <thead><tr><th>SKU</th><th>Descrição</th><th>Contado</th><th>Onepet</th><th>Diferença (un.)</th><th>Diferença (R$)</th><th>Setor</th></tr></thead>
         <tbody id="tabelaDivergencia"></tbody>
       </table>
     </div>
+    <p id="avisoLimitePrioridade" style="color:var(--text-dim);font-size:0.82rem"></p>
     <h3 style="margin-top:1em">Por categoria</h3>
     <div class="tabela-scroll">
       <table>
@@ -116,16 +119,15 @@
 
   <div class="card" style="border-color:var(--danger)">
     <h2>🗑️ Resetar dados deste dispositivo</h2>
-    <p style="color:var(--text-dim);font-size:0.82rem">Apaga todas as sessões e leituras deste dispositivo (útil para limpar contagens de teste). A base de produtos e as correções de EAN são mantidas. Ação local a este dispositivo e irreversível.</p>
+    <p style="color:var(--text-dim);font-size:0.82rem">Apaga todas as sessões e leituras deste dispositivo (útil para limpar contagens de teste). O que já foi exportado ou consolidado em outros computadores não é desfeito. A base de produtos e as correções de EAN são mantidas. Ação local a este dispositivo e irreversível.</p>
     <button id="btnResetarDispositivo" class="danger">Resetar dados deste dispositivo</button>
     <div id="statusResetDispositivo" style="margin-top:0.8em;color:var(--text-dim);font-size:0.85rem"></div>
   </div>
 
   <div class="card hidden" id="cardResumoIA">
-    <h2>🧠 Resumo Inteligente do Balanço</h2>
-    <p style="color:var(--text-dim);font-size:0.82rem">Monta um resumo executivo em texto com os números principais. A geração por IA (Claude) depende de uma conexão configurada — se não houver, o texto bruto já fica pronto pra copiar/baixar.</p>
-    <button id="btnResumoIA">Gerar Resumo Inteligente do Balanço</button>
-    <div id="statusResumoIA" style="margin-top:0.8em;color:var(--text-dim)"></div>
+    <h2>📝 Resumo do Balanço</h2>
+    <p style="color:var(--text-dim);font-size:0.82rem">Texto pronto para copiar, com os números principais. Funciona sem internet.</p>
+    <button id="btnResumoIA">Gerar Resumo do Balanço</button>
     <textarea id="textoResumoIA" class="hidden" rows="14" readonly style="margin-top:0.8em;font-family:monospace;font-size:0.82rem"></textarea>
     <div class="row hidden" id="acoesResumoIA" style="margin-top:0.8em">
       <button id="btnCopiarResumoIA" class="ghost">Copiar texto</button>

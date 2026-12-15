@@ -98,12 +98,18 @@ document.getElementById('btnReexportar').addEventListener('click', async () => {
 });
 
 // ---------- Excluir sessão específica ----------
+document.getElementById('btnExcluirEsta').addEventListener('click', async () => {
+  if (!sessaoSelecionada) return;
+  if (!(await excluirSessaoDaLista(sessaoSelecionada.id))) return;
+  sessaoSelecionada = null;
+  viewDetalhe.classList.add('hidden');
+  viewLista.classList.remove('hidden');
+});
+
 const PALAVRA_CONFIRMACAO = 'APAGAR';
 
 async function confirmarExclusaoSessao(sessao) {
-  const avisoConsolidacao = sessao.status === 'finalizada'
-    ? '<p style="color:var(--danger)">Se esta sessão já foi exportada (.zip) e importada no Consolidador, isso <b>não desfaz</b> o que já foi consolidado — só remove o registro local deste dispositivo.</p>'
-    : '';
+  const avisoConsolidacao = '<p style="color:var(--danger)">O que já foi exportado (.zip) ou consolidado <b>não é desfeito</b> — isso só remove o registro local deste dispositivo.</p>';
 
   const confirmado = await abrirModal(`
     <h3 style="color:var(--danger)">🗑️ Excluir esta sessão</h3>
@@ -139,12 +145,13 @@ async function confirmarExclusaoSessao(sessao) {
 
 async function excluirSessaoDaLista(sessaoId) {
   const sessao = todasSessoes.find((s) => s.id === sessaoId);
-  if (!sessao) return;
+  if (!sessao) return false;
 
   const ok = await confirmarExclusaoSessao(sessao);
-  if (!ok) return;
+  if (!ok) return false;
 
   await excluirSessao(sessaoId);
   toast('Sessão excluída.', '');
   await carregar();
+  return true;
 }

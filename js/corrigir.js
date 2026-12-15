@@ -1,29 +1,102 @@
 // Gerado automaticamente a partir de js/src/corrigir.js — não editar direto. Ver js/src/.
 (() => {
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/swRegistro.js
-  if ("serviceWorker" in navigator) {
+  // js/src/versao.js
+  var BUILD = "24999a8";
+
+  // js/src/swRegistro.js
+  var URL_PUBLICADA = "https://maubitar.github.io/coleta-bip-a-bip/";
+  var INTERVALO_CHECAGEM_MS = 15 * 60 * 1e3;
+  var viaArquivo = location.protocol === "file:";
+  var registro = null;
+  function ocupado() {
+    if (document.querySelector(".modal-overlay")) return true;
+    try {
+      return typeof window.__bipOcupado === "function" && window.__bipOcupado();
+    } catch (e) {
+      return false;
+    }
+  }
+  async function atualizarAgora() {
+    try {
+      if (registro) await registro.update();
+      if (window.caches) {
+        const nomes = await caches.keys();
+        if (navigator.onLine) await Promise.all(nomes.filter((n) => n.startsWith("bipabip-")).map((n) => caches.delete(n)));
+      }
+    } catch (e) {
+    }
+    window.location.reload();
+  }
+  function mostrarAvisoNovaVersao(versaoNova) {
+    if (document.getElementById("avisoNovaVersao")) return;
+    const barra = document.createElement("div");
+    barra.id = "avisoNovaVersao";
+    barra.className = "aviso-versao";
+    const texto = document.createElement("span");
+    texto.textContent = viaArquivo ? `Nova versão disponível (${versaoNova}). Este computador abre o app de uma pasta — peça ao gerente para atualizar a pasta.` : "Nova versão disponível.";
+    barra.appendChild(texto);
+    if (!viaArquivo) {
+      const botao = document.createElement("button");
+      botao.className = "primary";
+      botao.textContent = "Atualizar";
+      botao.addEventListener("click", atualizarAgora);
+      barra.appendChild(botao);
+    }
+    document.body.prepend(barra);
+  }
+  async function checarVersaoPublicada() {
+    try {
+      const url = (viaArquivo ? URL_PUBLICADA : "") + "versao.json";
+      const resposta = await fetch(url, { cache: "no-store" });
+      if (!resposta.ok) return;
+      const publicada = await resposta.json();
+      if (!publicada.build || publicada.build === BUILD) return;
+      if (registro) registro.update().catch(() => {
+      });
+      mostrarAvisoNovaVersao(publicada.versao);
+    } catch (e) {
+    }
+  }
+  if ("serviceWorker" in navigator && !viaArquivo) {
+    let tinhaControlador = !!navigator.serviceWorker.controller;
+    let jaRecarregou = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (!tinhaControlador) {
+        tinhaControlador = true;
+        return;
+      }
+      if (jaRecarregou) return;
+      if (ocupado()) {
+        mostrarAvisoNovaVersao("");
+        return;
+      }
+      jaRecarregou = true;
+      window.location.reload();
+    });
     window.addEventListener("load", () => {
       navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then((reg) => {
+        registro = reg;
         reg.update().catch(() => {
         });
       }).catch(() => {
       });
     });
-    let jaRecarregouPorAtualizacao = false;
-    navigator.serviceWorker.addEventListener("controllerchange", () => {
-      if (jaRecarregouPorAtualizacao) return;
-      jaRecarregouPorAtualizacao = true;
-      window.location.reload();
-    });
   }
+  window.addEventListener("load", () => {
+    checarVersaoPublicada();
+    setInterval(checarVersaoPublicada, INTERVALO_CHECAGEM_MS);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) checarVersaoPublicada();
+    });
+  });
 
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/util.js
+  // js/src/util.js
   function carimboArquivo(data = /* @__PURE__ */ new Date()) {
     const p = (n) => String(n).padStart(2, "0");
     return data.getFullYear().toString() + p(data.getMonth() + 1) + p(data.getDate()) + "_" + p(data.getHours()) + p(data.getMinutes()) + p(data.getSeconds());
   }
   function formatarDataHora(iso) {
-    if (!iso) return "\u2014";
+    if (!iso) return "—";
     const d = new Date(iso);
     const p = (n) => String(n).padStart(2, "0");
     return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
@@ -40,7 +113,7 @@
     setTimeout(() => URL.revokeObjectURL(url), 1e4);
   }
 
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/db.js
+  // js/src/db.js
   var DB_NAME = "bipabip_db";
   var DB_VERSION = 2;
   var _dbPromise = null;
@@ -87,7 +160,7 @@
       let resultado;
       t.oncomplete = () => resolve(resultado);
       t.onerror = () => reject(t.error);
-      t.onabort = () => reject(t.error || new Error("Transa\xE7\xE3o abortada"));
+      t.onabort = () => reject(t.error || new Error("Transação abortada"));
       Promise.resolve(executor(t)).then((r) => {
         resultado = r;
       }).catch((e) => {
@@ -127,15 +200,15 @@
   async function salvarCorrecaoEan({ ean, sku, descricao, operador }) {
     const db = await abrirDB();
     return tx(db, ["correcoes"], "readwrite", async (t) => {
-      const registro = {
+      const registro2 = {
         ean: String(ean).trim(),
         sku: String(sku).trim(),
         descricao: descricao || "",
         data_correcao: (/* @__PURE__ */ new Date()).toISOString(),
         operador: operador || ""
       };
-      t.objectStore("correcoes").put(registro);
-      return registro;
+      t.objectStore("correcoes").put(registro2);
+      return registro2;
     });
   }
   async function listarCorrecoes() {
@@ -167,7 +240,7 @@
     });
   }
 
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/csv.js
+  // js/src/csv.js
   function paraCampoCSV(valor) {
     const s = valor === null || valor === void 0 ? "" : String(valor);
     if (/[",\n\r;]/.test(s)) {
@@ -181,7 +254,7 @@
     return cabecalho + "\r\n" + corpo + (corpo ? "\r\n" : "");
   }
 
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/ui.js
+  // js/src/ui.js
   function toast(mensagem, tipo = "") {
     const container = document.getElementById("toastContainer") || document.body;
     const el = document.createElement("div");
@@ -235,7 +308,7 @@
     });
   }
 
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/auth.js
+  // js/src/auth.js
   var CHAVE_HASH = "senhaGerenteHash";
   var CHAVE_SALT = "senhaGerenteSalt";
   function paraHex(buffer) {
@@ -267,7 +340,7 @@
     return hash === hashArmazenado;
   }
 
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/authGate.js
+  // js/src/authGate.js
   function montarGateSenha({ viewLoginId = "view-login", onLiberado }) {
     const viewLogin = document.getElementById(viewLoginId);
     const inputSenha = document.getElementById("inputSenha");
@@ -281,7 +354,7 @@
     async function iniciar() {
       modoDefinirSenha = !await senhaGerenteConfigurada();
       if (modoDefinirSenha) {
-        loginInstrucao.textContent = "Nenhuma senha definida ainda. Crie a senha de acesso \xE0 \xE1rea do Gerente (s\xF3 ela mostra valores em R$).";
+        loginInstrucao.textContent = "Nenhuma senha definida ainda. Crie a senha de acesso à área do Gerente (só ela mostra valores em R$).";
         lblSenha.textContent = "Nova senha";
         campoConfirmarSenha.classList.remove("hidden");
         btnEntrar.textContent = "Definir e entrar";
@@ -305,7 +378,7 @@
       }
       if (modoDefinirSenha) {
         if (senha !== inputSenhaConfirmar.value) {
-          loginErro.textContent = "As senhas n\xE3o conferem.";
+          loginErro.textContent = "As senhas não conferem.";
           return;
         }
         await definirSenhaGerente(senha);
@@ -333,7 +406,7 @@
     iniciar();
   }
 
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/corrigir.js
+  // js/src/corrigir.js
   var CHAVE_OPERADOR_LS = "bipabip_operador_correcao";
   var todosProdutos = [];
   var eanEmCorrecao = null;
@@ -373,16 +446,16 @@
     eanEmCorrecao = ean;
     const produto = await buscarProdutoPorEanComCorrecao(ean);
     if (produto) {
-      const origem = produto.viaCorrecao ? "via corre\xE7\xE3o j\xE1 cadastrada" : "na base original";
+      const origem = produto.viaCorrecao ? "via correção já cadastrada" : "na base original";
       resultadoBusca.innerHTML = `
       <div class="card" style="border-color:var(--accent)">
-        \u2713 EAN <b>${ean}</b> j\xE1 resolve para <b>SKU ${produto.sku}</b> \u2014 ${produto.descricao || "(sem descri\xE7\xE3o)"} (${origem}).
-        <div style="margin-top:0.6em"><button id="btnCorrigirMesmoAssim" class="ghost">N\xE3o \xE9 esse o produto certo? Corrigir manualmente</button></div>
+        ✓ EAN <b>${ean}</b> já resolve para <b>SKU ${produto.sku}</b> — ${produto.descricao || "(sem descrição)"} (${origem}).
+        <div style="margin-top:0.6em"><button id="btnCorrigirMesmoAssim" class="ghost">Não é esse o produto certo? Corrigir manualmente</button></div>
       </div>`;
       document.getElementById("btnCorrigirMesmoAssim").addEventListener("click", () => abrirBusca());
       cardBusca.classList.add("hidden");
     } else {
-      resultadoBusca.innerHTML = `<div class="card" style="border-color:var(--warn)">\u26A0 EAN <b>${ean}</b> n\xE3o encontrado \u2014 nem na base original, nem em corre\xE7\xF5es j\xE1 feitas. Busque o produto certo abaixo.</div>`;
+      resultadoBusca.innerHTML = `<div class="card" style="border-color:var(--warn)">⚠ EAN <b>${ean}</b> não encontrado — nem na base original, nem em correções já feitas. Busque o produto certo abaixo.</div>`;
       abrirBusca();
     }
   }
@@ -411,13 +484,13 @@
     if (!produto || !eanEmCorrecao) return;
     const operador = document.getElementById("inputOperadorCorrecao").value.trim();
     if (!operador) {
-      toast("Informe o operador respons\xE1vel pela corre\xE7\xE3o.", "erro");
+      toast("Informe o operador responsável pela correção.", "erro");
       return;
     }
-    const ok = await confirmar(`Mapear EAN ${eanEmCorrecao} para SKU ${produto.sku} \u2014 ${produto.descricao || "(sem descri\xE7\xE3o)"}?`);
+    const ok = await confirmar(`Mapear EAN ${eanEmCorrecao} para SKU ${produto.sku} — ${produto.descricao || "(sem descrição)"}?`);
     if (!ok) return;
     await salvarCorrecaoEan({ ean: eanEmCorrecao, sku: produto.sku, descricao: produto.descricao, operador });
-    toast("Corre\xE7\xE3o salva.", "");
+    toast("Correção salva.", "");
     inputEan.value = "";
     resultadoBusca.innerHTML = "";
     cardBusca.classList.add("hidden");
@@ -432,12 +505,12 @@
       <td>${c.ean}</td><td>${c.sku}</td><td>${c.descricao || ""}</td>
       <td>${formatarDataHora(c.data_correcao)}</td><td>${c.operador}</td>
     </tr>
-  `).join("") || '<tr><td colspan="5" style="color:var(--text-dim)">Nenhuma corre\xE7\xE3o feita ainda.</td></tr>';
+  `).join("") || '<tr><td colspan="5" style="color:var(--text-dim)">Nenhuma correção feita ainda.</td></tr>';
   }
   document.getElementById("btnExportarCorrecoes").addEventListener("click", async () => {
     const correcoes = await listarCorrecoes();
     if (correcoes.length === 0) {
-      toast("Nenhuma corre\xE7\xE3o para exportar.", "aviso");
+      toast("Nenhuma correção para exportar.", "aviso");
       return;
     }
     const csv = gerarCSV(

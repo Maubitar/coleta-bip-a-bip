@@ -1,23 +1,96 @@
 // Gerado automaticamente a partir de js/src/coleta.js — não editar direto. Ver js/src/.
 (() => {
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/swRegistro.js
-  if ("serviceWorker" in navigator) {
+  // js/src/versao.js
+  var BUILD = "24999a8";
+
+  // js/src/swRegistro.js
+  var URL_PUBLICADA = "https://maubitar.github.io/coleta-bip-a-bip/";
+  var INTERVALO_CHECAGEM_MS = 15 * 60 * 1e3;
+  var viaArquivo = location.protocol === "file:";
+  var registro = null;
+  function ocupado() {
+    if (document.querySelector(".modal-overlay")) return true;
+    try {
+      return typeof window.__bipOcupado === "function" && window.__bipOcupado();
+    } catch (e) {
+      return false;
+    }
+  }
+  async function atualizarAgora() {
+    try {
+      if (registro) await registro.update();
+      if (window.caches) {
+        const nomes = await caches.keys();
+        if (navigator.onLine) await Promise.all(nomes.filter((n) => n.startsWith("bipabip-")).map((n) => caches.delete(n)));
+      }
+    } catch (e) {
+    }
+    window.location.reload();
+  }
+  function mostrarAvisoNovaVersao(versaoNova) {
+    if (document.getElementById("avisoNovaVersao")) return;
+    const barra = document.createElement("div");
+    barra.id = "avisoNovaVersao";
+    barra.className = "aviso-versao";
+    const texto = document.createElement("span");
+    texto.textContent = viaArquivo ? `Nova versão disponível (${versaoNova}). Este computador abre o app de uma pasta — peça ao gerente para atualizar a pasta.` : "Nova versão disponível.";
+    barra.appendChild(texto);
+    if (!viaArquivo) {
+      const botao = document.createElement("button");
+      botao.className = "primary";
+      botao.textContent = "Atualizar";
+      botao.addEventListener("click", atualizarAgora);
+      barra.appendChild(botao);
+    }
+    document.body.prepend(barra);
+  }
+  async function checarVersaoPublicada() {
+    try {
+      const url = (viaArquivo ? URL_PUBLICADA : "") + "versao.json";
+      const resposta = await fetch(url, { cache: "no-store" });
+      if (!resposta.ok) return;
+      const publicada = await resposta.json();
+      if (!publicada.build || publicada.build === BUILD) return;
+      if (registro) registro.update().catch(() => {
+      });
+      mostrarAvisoNovaVersao(publicada.versao);
+    } catch (e) {
+    }
+  }
+  if ("serviceWorker" in navigator && !viaArquivo) {
+    let tinhaControlador = !!navigator.serviceWorker.controller;
+    let jaRecarregou = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (!tinhaControlador) {
+        tinhaControlador = true;
+        return;
+      }
+      if (jaRecarregou) return;
+      if (ocupado()) {
+        mostrarAvisoNovaVersao("");
+        return;
+      }
+      jaRecarregou = true;
+      window.location.reload();
+    });
     window.addEventListener("load", () => {
       navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then((reg) => {
+        registro = reg;
         reg.update().catch(() => {
         });
       }).catch(() => {
       });
     });
-    let jaRecarregouPorAtualizacao = false;
-    navigator.serviceWorker.addEventListener("controllerchange", () => {
-      if (jaRecarregouPorAtualizacao) return;
-      jaRecarregouPorAtualizacao = true;
-      window.location.reload();
-    });
   }
+  window.addEventListener("load", () => {
+    checarVersaoPublicada();
+    setInterval(checarVersaoPublicada, INTERVALO_CHECAGEM_MS);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) checarVersaoPublicada();
+    });
+  });
 
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/util.js
+  // js/src/util.js
   function uuid() {
     if (window.crypto && window.crypto.randomUUID) return window.crypto.randomUUID();
     return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
@@ -34,7 +107,7 @@
     return data.getFullYear().toString() + p(data.getMonth() + 1) + p(data.getDate()) + "_" + p(data.getHours()) + p(data.getMinutes()) + p(data.getSeconds());
   }
   function formatarDataHora(iso) {
-    if (!iso) return "\u2014";
+    if (!iso) return "—";
     const d = new Date(iso);
     const p = (n) => String(n).padStart(2, "0");
     return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
@@ -125,7 +198,7 @@
     return true;
   }
 
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/db.js
+  // js/src/db.js
   var DB_NAME = "bipabip_db";
   var DB_VERSION = 2;
   var _dbPromise = null;
@@ -172,7 +245,7 @@
       let resultado;
       t.oncomplete = () => resolve(resultado);
       t.onerror = () => reject(t.error);
-      t.onabort = () => reject(t.error || new Error("Transa\xE7\xE3o abortada"));
+      t.onabort = () => reject(t.error || new Error("Transação abortada"));
       Promise.resolve(executor(t)).then((r) => {
         resultado = r;
       }).catch((e) => {
@@ -203,6 +276,12 @@
       t.objectStore("config").put({ key: chave, value: valor });
     });
   }
+  async function contarProdutos() {
+    const db = await abrirDB();
+    return tx(db, ["produtos"], "readonly", async (t) => {
+      return await reqProm(t.objectStore("produtos").count());
+    });
+  }
   async function obterTodosProdutos() {
     const db = await abrirDB();
     return tx(db, ["produtos"], "readonly", async (t) => {
@@ -228,7 +307,7 @@
     return tx(db, ["sessoes"], "readwrite", async (t) => {
       const store = t.objectStore("sessoes");
       const atual = await reqProm(store.get(id));
-      if (!atual) throw new Error("Sess\xE3o n\xE3o encontrada: " + id);
+      if (!atual) throw new Error("Sessão não encontrada: " + id);
       const nova = { ...atual, ...patch };
       store.put(nova);
       return nova;
@@ -276,7 +355,7 @@
     const id = idItem(sessaoId, chave);
     const existente = await reqProm(itensStore.get(id));
     const novaQtd = (existente ? existente.qtd : 0) + delta;
-    const registro = {
+    const registro2 = {
       id,
       sessaoId,
       chave,
@@ -287,7 +366,7 @@
       venda: venda !== void 0 ? venda : existente ? existente.venda : 0,
       qtd: novaQtd
     };
-    itensStore.put(registro);
+    itensStore.put(registro2);
     return { logId, ...entradaLog, novaQtd };
   }
   async function resolverEan(t, eanLimpo) {
@@ -354,7 +433,7 @@
     return tx(db, ["log", "itens"], "readwrite", async (t) => {
       const logStore = t.objectStore("log");
       const original = await reqProm(logStore.get(ultimoLogId));
-      if (!original || original.sessaoId !== sessaoId) throw new Error("Leitura original n\xE3o encontrada para desfazer.");
+      if (!original || original.sessaoId !== sessaoId) throw new Error("Leitura original não encontrada para desfazer.");
       const resultado = await aplicarDelta(t, {
         sessaoId,
         chave: original.chave,
@@ -394,7 +473,7 @@
     });
   }
 
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/ui.js
+  // js/src/ui.js
   function toast(mensagem, tipo = "") {
     const container = document.getElementById("toastContainer") || document.body;
     const el = document.createElement("div");
@@ -448,7 +527,7 @@
     });
   }
 
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/csv.js
+  // js/src/csv.js
   function paraCampoCSV(valor) {
     const s = valor === null || valor === void 0 ? "" : String(valor);
     if (/[",\n\r;]/.test(s)) {
@@ -462,7 +541,7 @@
     return cabecalho + "\r\n" + corpo + (corpo ? "\r\n" : "");
   }
 
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/zip.js
+  // js/src/zip.js
   var enc = new TextEncoder();
   function crc32(bytes) {
     let c = ~0;
@@ -555,7 +634,7 @@
     return new Blob([...localParts, cdBytes, eocd], { type: "application/zip" });
   }
 
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/exportarSessao.js
+  // js/src/exportarSessao.js
   function nomeBaseSessao(sessao) {
     return `SESSAO_${limparParaArquivo(sessao.setor)}_${limparParaArquivo(sessao.operador)}_${carimboArquivo(new Date(sessao.fim || sessao.inicio))}`;
   }
@@ -609,12 +688,48 @@
     setTimeout(() => URL.revokeObjectURL(url), 1e4);
   }
 
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/coleta.js
+  // js/src/statusBase.js
+  var DIAS_BASE_ANTIGA = 7;
+  async function obterStatusBase() {
+    const total = await contarProdutos();
+    if (total === 0) return { tipo: "sem-base", produtos: 0, em: null };
+    const info = await getConfig("baseImportInfo", null);
+    if (!info) {
+      const produtos = new Set((await obterTodosProdutos()).map((p) => p.sku)).size;
+      return { tipo: "sem-data", produtos, em: null };
+    }
+    const dias = (Date.now() - new Date(info.em).getTime()) / 864e5;
+    return { tipo: dias > DIAS_BASE_ANTIGA ? "antiga" : "ok", produtos: info.totalSkus, em: info.em, dias: Math.floor(dias) };
+  }
+  var milhar = (n) => Number(n).toLocaleString("pt-BR");
+  var dataCurta = (iso) => formatarDataHora(iso).slice(0, 16);
+  function htmlStatusBase(status, { somenteProblemas = false } = {}) {
+    if (status.tipo === "sem-base") {
+      return '<div class="aviso-base erro">⚠ BASE NÃO IMPORTADA — tudo vai cair como desconhecido.<small>Peça ao gerente para importar a base em Configurações.</small></div>';
+    }
+    if (status.tipo === "antiga") {
+      return `<div class="aviso-base atencao">Base importada em ${dataCurta(status.em)} — ${milhar(status.produtos)} produtos.<small>Ela tem ${status.dias} dias. Vale a pena reimportar do Onepet.</small></div>`;
+    }
+    if (status.tipo === "sem-data") {
+      return `<div class="aviso-base atencao">Base com ${milhar(status.produtos)} produtos, sem data de importação registrada.<small>Reimporte do Onepet em Configurações para registrar a data.</small></div>`;
+    }
+    if (somenteProblemas) return "";
+    return `<div class="aviso-base ok">✓ Base importada em ${dataCurta(status.em)} — ${milhar(status.produtos)} produtos.</div>`;
+  }
+  async function renderizarStatusBase(elementos, opcoes) {
+    const html = htmlStatusBase(await obterStatusBase(), opcoes);
+    elementos.filter(Boolean).forEach((el) => {
+      el.innerHTML = html;
+    });
+  }
+
+  // js/src/coleta.js
   var JANELA_REPETICAO_MS = 1e4;
   var LIMITE_REPETICAO = 15;
   var MAX_LINHAS_LISTA = 500;
-  var SETORES_PADRAO = ["Dep\xF3sito", "Loja", "Banho e Tosa", "Outros"];
+  var SETORES_PADRAO = ["Depósito", "Loja", "Banho e Tosa", "Outros"];
   var maquina = nomeDispositivoPadrao();
+  window.__bipOcupado = () => !views.contagem.classList.contains("hidden") || !views.finalizacao.classList.contains("hidden");
   var views = {
     sessao: document.getElementById("view-sessao"),
     contagem: document.getElementById("view-contagem"),
@@ -711,15 +826,15 @@
     const emAndamento = [...abertas, ...pausadas].sort((a, b) => new Date(b.inicio) - new Date(a.inicio));
     const div = document.getElementById("listaSessoesAbertas");
     if (emAndamento.length === 0) {
-      div.innerHTML = '<p style="color:var(--text-dim)">Nenhuma sess\xE3o em andamento.</p>';
+      div.innerHTML = '<p style="color:var(--text-dim)">Nenhuma sessão em andamento.</p>';
       return;
     }
     div.innerHTML = emAndamento.map((s) => `
     <div class="row" style="align-items:center;border-bottom:1px solid var(--border);padding:0.6em 0">
       <div style="flex:2">
         <span class="pill ${s.status}">${s.status}</span>
-        <b>${s.setor}</b> \u2014 ${s.operador}
-        <div style="color:var(--text-dim);font-size:0.8rem">In\xEDcio: ${formatarDataHora(s.inicio)}</div>
+        <b>${s.setor}</b> — ${s.operador}
+        <div style="color:var(--text-dim);font-size:0.8rem">Início: ${formatarDataHora(s.inicio)}</div>
       </div>
       <button data-continuar="${s.id}" class="primary" style="flex:0 0 auto">Continuar</button>
     </div>
@@ -767,11 +882,11 @@
   async function entrarNaSessao(sessaoId) {
     const sessao = await obterSessao(sessaoId);
     if (!sessao) {
-      toast("Sess\xE3o n\xE3o encontrada.", "erro");
+      toast("Sessão não encontrada.", "erro");
       return;
     }
     if (sessao.status === "finalizada") {
-      toast("Esta sess\xE3o j\xE1 foi finalizada.", "erro");
+      toast("Esta sessão já foi finalizada.", "erro");
       return;
     }
     sessaoAtual = sessao;
@@ -817,7 +932,7 @@
     document.getElementById("avisoRepeticao").classList.add("hidden");
     const [produtos, correcoes] = await Promise.all([obterTodosProdutos(), listarCorrecoes()]);
     indiceEansConhecidos = [
-      ...produtos.map((p) => ({ ean: p.ean, sku: p.sku, descricao: p.descricao })),
+      ...produtos.filter((p) => !p.ean.startsWith("SEM-EAN:")).map((p) => ({ ean: p.ean, sku: p.sku, descricao: p.descricao })),
       ...correcoes.map((c) => ({ ean: c.ean, sku: c.sku, descricao: c.descricao }))
     ];
     document.getElementById("hdrSetor").textContent = sessao.setor;
@@ -828,8 +943,8 @@
       const item = itens.find((i) => i.chave === itemAtualChave);
       if (item) atualizarPainelAtual(item);
     } else {
-      document.getElementById("painelEan").textContent = "Aguardando primeira leitura\u2026";
-      document.getElementById("painelDescricao").textContent = "\u2014";
+      document.getElementById("painelEan").textContent = "Aguardando primeira leitura…";
+      document.getElementById("painelDescricao").textContent = "—";
       document.getElementById("painelSku").textContent = "";
       document.getElementById("painelQtd").textContent = "0";
     }
@@ -847,7 +962,7 @@
   function atualizarPainelAtual(item) {
     const desconhecido = String(item.chave).startsWith("DESCONHECIDO:");
     document.getElementById("painelEan").textContent = item.ean ? `EAN: ${item.ean}` : "";
-    document.getElementById("painelDescricao").textContent = desconhecido ? "EAN n\xE3o cadastrado na base" : item.descricao || "(sem descri\xE7\xE3o)";
+    document.getElementById("painelDescricao").textContent = desconhecido ? "EAN não cadastrado na base" : item.descricao || "(sem descrição)";
     document.getElementById("painelSku").textContent = desconhecido ? `Desconhecido: ${item.chave.replace("DESCONHECIDO:", "")}` : `SKU: ${item.sku}`;
     const qtdEl = document.getElementById("painelQtd");
     qtdEl.textContent = item.qtd;
@@ -874,7 +989,7 @@
   }
   function mostrarSugestao(eanDigitado, sugestao, logId) {
     sugestaoPendente = { eanDigitado, sugestao, logId };
-    document.getElementById("sugestaoTexto").textContent = `${sugestao.ean} \u2014 ${sugestao.descricao || sugestao.sku}`;
+    document.getElementById("sugestaoTexto").textContent = `${sugestao.ean} — ${sugestao.descricao || sugestao.sku}`;
     document.getElementById("cardSugestaoEan").classList.remove("hidden");
   }
   function esconderSugestao() {
@@ -914,7 +1029,7 @@
       tocarBip(true);
       verificarRepeticaoAnormal(ean);
       if (resultado.desconhecido) {
-        toast(`EAN ${ean} n\xE3o encontrado na base \u2014 registrado como desconhecido.`, "aviso");
+        toast(`EAN ${ean} não encontrado na base — registrado como desconhecido.`, "aviso");
         const sugestao = buscarSugestaoProximaEan(ean);
         if (sugestao) mostrarSugestao(ean, sugestao, resultado.logId);
         else esconderSugestao();
@@ -961,7 +1076,7 @@
       if (item) atualizarPainelAtual(item);
       atualizarContadores();
       atualizarItemNaLista(resultado.chaveDesfeita, item);
-      toast("\xDAltima leitura desfeita.", "");
+      toast("Última leitura desfeita.", "");
     } catch (e) {
       toast("Erro ao desfazer: " + e.message, "erro");
     }
@@ -983,7 +1098,7 @@
       <label>Modo</label>
       <select id="mqModo">
         <option value="substituir" ${modoPadrao === "substituir" ? "selected" : ""}>Substituir quantidade total</option>
-        <option value="somar" ${modoPadrao === "somar" ? "selected" : ""}>Somar \xE0 quantidade atual</option>
+        <option value="somar" ${modoPadrao === "somar" ? "selected" : ""}>Somar à quantidade atual</option>
       </select>
     </div>
     <div class="field">
@@ -1050,7 +1165,7 @@
     elInputLeitura.focus();
   });
   async function confirmarFinalizacao() {
-    const ok = await confirmar("Finalizar sess\xE3o? Depois disso ela vira somente leitura e os arquivos ser\xE3o exportados.");
+    const ok = await confirmar("Finalizar sessão? Depois disso ela vira somente leitura e os arquivos serão exportados.");
     if (!ok) return;
     const fim = agoraISO();
     await atualizarSessao(sessaoAtual.id, { status: "finalizada", fim });
@@ -1074,6 +1189,7 @@
     }
   });
   (async () => {
+    renderizarStatusBase([document.getElementById("avisoBaseSessao"), document.getElementById("avisoBaseContagem")], { somenteProblemas: true });
     await popularSetores();
     await popularOperadores();
     await popularSessoesAbertas();

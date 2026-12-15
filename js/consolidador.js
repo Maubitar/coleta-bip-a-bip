@@ -1,23 +1,96 @@
 // Gerado automaticamente a partir de js/src/consolidador.js — não editar direto. Ver js/src/.
 (() => {
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/swRegistro.js
-  if ("serviceWorker" in navigator) {
+  // js/src/versao.js
+  var BUILD = "24999a8";
+
+  // js/src/swRegistro.js
+  var URL_PUBLICADA = "https://maubitar.github.io/coleta-bip-a-bip/";
+  var INTERVALO_CHECAGEM_MS = 15 * 60 * 1e3;
+  var viaArquivo = location.protocol === "file:";
+  var registro = null;
+  function ocupado() {
+    if (document.querySelector(".modal-overlay")) return true;
+    try {
+      return typeof window.__bipOcupado === "function" && window.__bipOcupado();
+    } catch (e) {
+      return false;
+    }
+  }
+  async function atualizarAgora() {
+    try {
+      if (registro) await registro.update();
+      if (window.caches) {
+        const nomes = await caches.keys();
+        if (navigator.onLine) await Promise.all(nomes.filter((n) => n.startsWith("bipabip-")).map((n) => caches.delete(n)));
+      }
+    } catch (e) {
+    }
+    window.location.reload();
+  }
+  function mostrarAvisoNovaVersao(versaoNova) {
+    if (document.getElementById("avisoNovaVersao")) return;
+    const barra = document.createElement("div");
+    barra.id = "avisoNovaVersao";
+    barra.className = "aviso-versao";
+    const texto = document.createElement("span");
+    texto.textContent = viaArquivo ? `Nova versão disponível (${versaoNova}). Este computador abre o app de uma pasta — peça ao gerente para atualizar a pasta.` : "Nova versão disponível.";
+    barra.appendChild(texto);
+    if (!viaArquivo) {
+      const botao = document.createElement("button");
+      botao.className = "primary";
+      botao.textContent = "Atualizar";
+      botao.addEventListener("click", atualizarAgora);
+      barra.appendChild(botao);
+    }
+    document.body.prepend(barra);
+  }
+  async function checarVersaoPublicada() {
+    try {
+      const url = (viaArquivo ? URL_PUBLICADA : "") + "versao.json";
+      const resposta = await fetch(url, { cache: "no-store" });
+      if (!resposta.ok) return;
+      const publicada = await resposta.json();
+      if (!publicada.build || publicada.build === BUILD) return;
+      if (registro) registro.update().catch(() => {
+      });
+      mostrarAvisoNovaVersao(publicada.versao);
+    } catch (e) {
+    }
+  }
+  if ("serviceWorker" in navigator && !viaArquivo) {
+    let tinhaControlador = !!navigator.serviceWorker.controller;
+    let jaRecarregou = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (!tinhaControlador) {
+        tinhaControlador = true;
+        return;
+      }
+      if (jaRecarregou) return;
+      if (ocupado()) {
+        mostrarAvisoNovaVersao("");
+        return;
+      }
+      jaRecarregou = true;
+      window.location.reload();
+    });
     window.addEventListener("load", () => {
       navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then((reg) => {
+        registro = reg;
         reg.update().catch(() => {
         });
       }).catch(() => {
       });
     });
-    let jaRecarregouPorAtualizacao = false;
-    navigator.serviceWorker.addEventListener("controllerchange", () => {
-      if (jaRecarregouPorAtualizacao) return;
-      jaRecarregouPorAtualizacao = true;
-      window.location.reload();
-    });
   }
+  window.addEventListener("load", () => {
+    checarVersaoPublicada();
+    setInterval(checarVersaoPublicada, INTERVALO_CHECAGEM_MS);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) checarVersaoPublicada();
+    });
+  });
 
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/csv.js
+  // js/src/csv.js
   function paraCampoCSV(valor) {
     const s = valor === null || valor === void 0 ? "" : String(valor);
     if (/[",\n\r;]/.test(s)) {
@@ -110,7 +183,7 @@
     });
   }
 
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/util.js
+  // js/src/util.js
   function carimboArquivo(data = /* @__PURE__ */ new Date()) {
     const p = (n) => String(n).padStart(2, "0");
     return data.getFullYear().toString() + p(data.getMonth() + 1) + p(data.getDate()) + "_" + p(data.getHours()) + p(data.getMinutes()) + p(data.getSeconds());
@@ -130,7 +203,7 @@
     return (Number(valor) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   }
 
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/ui.js
+  // js/src/ui.js
   function toast(mensagem, tipo = "") {
     const container = document.getElementById("toastContainer") || document.body;
     const el = document.createElement("div");
@@ -168,7 +241,7 @@
     });
   }
 
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/zip.js
+  // js/src/zip.js
   var enc = new TextEncoder();
   function crc32(bytes) {
     let c = ~0;
@@ -270,13 +343,13 @@
         break;
       }
     }
-    if (eocdPos === -1) throw new Error("Arquivo .zip inv\xE1lido ou corrompido.");
+    if (eocdPos === -1) throw new Error("Arquivo .zip inválido ou corrompido.");
     const totalEntradas = view.getUint16(eocdPos + 10, true);
     let cdOffset = view.getUint32(eocdPos + 16, true);
     const dec = new TextDecoder("utf-8");
     const resultado = [];
     for (let i = 0; i < totalEntradas; i++) {
-      if (view.getUint32(cdOffset, true) !== 33639248) throw new Error("Diret\xF3rio central do .zip corrompido.");
+      if (view.getUint32(cdOffset, true) !== 33639248) throw new Error("Diretório central do .zip corrompido.");
       const metodo = view.getUint16(cdOffset + 10, true);
       const tamanhoComprimido = view.getUint32(cdOffset + 20, true);
       const tamanhoOriginal = view.getUint32(cdOffset + 24, true);
@@ -286,7 +359,7 @@
       const localHeaderOffset = view.getUint32(cdOffset + 42, true);
       const nome = dec.decode(bytes.slice(cdOffset + 46, cdOffset + 46 + nomeLen));
       if (metodo !== 0) {
-        throw new Error(`Arquivo "${nome}" est\xE1 compactado (n\xE3o suportado). Reexporte pelo app ou extraia o .zip antes de importar.`);
+        throw new Error(`Arquivo "${nome}" está compactado (não suportado). Reexporte pelo app ou extraia o .zip antes de importar.`);
       }
       const localNomeLen = view.getUint16(localHeaderOffset + 26, true);
       const localExtraLen = view.getUint16(localHeaderOffset + 28, true);
@@ -298,7 +371,7 @@
     return resultado;
   }
 
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/db.js
+  // js/src/db.js
   var DB_NAME = "bipabip_db";
   var DB_VERSION = 2;
   var _dbPromise = null;
@@ -345,7 +418,7 @@
       let resultado;
       t.oncomplete = () => resolve(resultado);
       t.onerror = () => reject(t.error);
-      t.onabort = () => reject(t.error || new Error("Transa\xE7\xE3o abortada"));
+      t.onabort = () => reject(t.error || new Error("Transação abortada"));
       Promise.resolve(executor(t)).then((r) => {
         resultado = r;
       }).catch((e) => {
@@ -397,7 +470,8 @@
   }
   async function resetarDadosDispositivo() {
     const db = await abrirDB();
-    return tx(db, ["sessoes", "log", "itens"], "readwrite", async (t) => {
+    return tx(db, ["sessoes", "log", "itens", "config"], "readwrite", async (t) => {
+      t.objectStore("config").delete("consolidacaoAtual");
       const totalSessoes = await reqProm(t.objectStore("sessoes").count());
       const totalLog = await reqProm(t.objectStore("log").count());
       await reqProm(t.objectStore("sessoes").clear());
@@ -407,7 +481,7 @@
     });
   }
 
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/auth.js
+  // js/src/auth.js
   var CHAVE_HASH = "senhaGerenteHash";
   var CHAVE_SALT = "senhaGerenteSalt";
   function paraHex(buffer) {
@@ -439,7 +513,7 @@
     return hash === hashArmazenado;
   }
 
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/authGate.js
+  // js/src/authGate.js
   function montarGateSenha({ viewLoginId = "view-login", onLiberado }) {
     const viewLogin = document.getElementById(viewLoginId);
     const inputSenha = document.getElementById("inputSenha");
@@ -453,7 +527,7 @@
     async function iniciar() {
       modoDefinirSenha = !await senhaGerenteConfigurada();
       if (modoDefinirSenha) {
-        loginInstrucao.textContent = "Nenhuma senha definida ainda. Crie a senha de acesso \xE0 \xE1rea do Gerente (s\xF3 ela mostra valores em R$).";
+        loginInstrucao.textContent = "Nenhuma senha definida ainda. Crie a senha de acesso à área do Gerente (só ela mostra valores em R$).";
         lblSenha.textContent = "Nova senha";
         campoConfirmarSenha.classList.remove("hidden");
         btnEntrar.textContent = "Definir e entrar";
@@ -477,7 +551,7 @@
       }
       if (modoDefinirSenha) {
         if (senha !== inputSenhaConfirmar.value) {
-          loginErro.textContent = "As senhas n\xE3o conferem.";
+          loginErro.textContent = "As senhas não conferem.";
           return;
         }
         await definirSenhaGerente(senha);
@@ -505,16 +579,242 @@
     iniciar();
   }
 
-  // ../../../../../../../../Desktop/SOGI  BIP a BIP/js/src/consolidador.js
+  // js/src/analise.js
+  var formatarQtd = (n) => (Number(n) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
+  var formatarPct = (n) => `${(Number(n) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+  var compararSku = (a, b) => String(a).localeCompare(String(b), "pt-BR", { numeric: true });
+  function mapaBase(produtos) {
+    const base = /* @__PURE__ */ new Map();
+    produtos.forEach((p) => {
+      if (base.has(p.sku)) return;
+      base.set(p.sku, {
+        sku: p.sku,
+        descricao: p.descricao || "",
+        grupoLinha: p.grupoLinha || "",
+        subGrupo: p.subGrupo || "",
+        custo: p.custo || 0,
+        venda: p.venda || 0,
+        estoque: p.estoque || 0
+      });
+    });
+    return base;
+  }
+  function acumular(mapa, nome, item) {
+    const linha = mapa.get(nome) || { nome, unidades: 0, custo: 0, venda: 0, margem: 0 };
+    linha.unidades += item.qtd;
+    linha.custo += item.custo;
+    linha.venda += item.venda;
+    linha.margem += item.margem;
+    mapa.set(nome, linha);
+  }
+  var porValor = (mapa) => [...mapa.values()].sort((a, b) => b.custo - a.custo || compararSku(a.nome, b.nome));
+  function analisar({ sessoes, produtos = [], desconhecidos = [], estoqueManual: estoqueManual2 = null }) {
+    const base = mapaBase(produtos);
+    const porSku = /* @__PURE__ */ new Map();
+    const porSetor = /* @__PURE__ */ new Map();
+    const porGrupo = /* @__PURE__ */ new Map();
+    const porSubGrupo = /* @__PURE__ */ new Map();
+    const totais = { unidades: 0, custo: 0, venda: 0, margem: 0, vendaComMargem: 0 };
+    sessoes.forEach((s) => {
+      s.itens.forEach((i) => {
+        if (!i.sku || !i.qtd) return;
+        const info = base.get(i.sku);
+        const custo = i.valorTotalCusto || 0;
+        const venda = i.valorTotalVenda || 0;
+        const temMargem = custo > 0 && venda > 0;
+        const item = { qtd: i.qtd, custo, venda, margem: temMargem ? venda - custo : 0 };
+        totais.unidades += item.qtd;
+        totais.custo += custo;
+        totais.venda += venda;
+        totais.margem += item.margem;
+        if (temMargem) totais.vendaComMargem += venda;
+        acumular(porSetor, s.setor || "Sem setor", item);
+        const grupo = info && info.grupoLinha || "Sem grupo";
+        acumular(porGrupo, grupo, item);
+        acumular(porSubGrupo, `${grupo} › ${info && info.subGrupo || "Sem sub grupo"}`, item);
+        const linha = porSku.get(i.sku) || {
+          sku: i.sku,
+          descricao: info && info.descricao || i.descricao || "",
+          grupoLinha: info && info.grupoLinha || "",
+          naBase: !!info,
+          qtd: 0,
+          custoTotal: 0,
+          vendaTotal: 0,
+          setores: /* @__PURE__ */ new Map()
+        };
+        linha.qtd += i.qtd;
+        linha.custoTotal += custo;
+        linha.vendaTotal += venda;
+        linha.setores.set(s.setor, (linha.setores.get(s.setor) || 0) + i.qtd);
+        porSku.set(i.sku, linha);
+      });
+    });
+    porSku.forEach((l) => {
+      l.custoUnit = l.qtd ? l.custoTotal / l.qtd : 0;
+      l.vendaUnit = l.qtd ? l.vendaTotal / l.qtd : 0;
+      l.semCusto = !(l.custoTotal > 0);
+      l.semVenda = !(l.vendaTotal > 0);
+    });
+    totais.skus = porSku.size;
+    totais.margemPct = totais.vendaComMargem ? totais.margem / totais.vendaComMargem * 100 : 0;
+    const contados = [...porSku.values()];
+    const estoqueDe = (sku) => {
+      if (estoqueManual2) return estoqueManual2.get(sku) ?? 0;
+      const info = base.get(sku);
+      return info ? info.estoque : 0;
+    };
+    const temReferenciaOnepet = !!estoqueManual2 || [...base.values()].some((p) => p.estoque !== 0);
+    const cobertura = {
+      skusBase: base.size,
+      skusContados: 0,
+      skusFora: 0,
+      faltam: 0,
+      faltamComEstoque: 0,
+      valorBase: 0,
+      valorContado: 0,
+      valorFalta: 0
+    };
+    base.forEach((p, sku) => {
+      const valor = Math.max(estoqueDe(sku), 0) * p.custo;
+      cobertura.valorBase += valor;
+      if (porSku.has(sku)) {
+        cobertura.skusContados++;
+        cobertura.valorContado += valor;
+      } else {
+        cobertura.faltam++;
+        if (estoqueDe(sku) > 0) cobertura.faltamComEstoque++;
+        cobertura.valorFalta += valor;
+      }
+    });
+    cobertura.skusFora = porSku.size - cobertura.skusContados;
+    cobertura.pctSkus = cobertura.skusBase ? cobertura.skusContados / cobertura.skusBase * 100 : 0;
+    cobertura.pctValor = cobertura.valorBase ? cobertura.valorContado / cobertura.valorBase * 100 : 0;
+    const comparacao = [];
+    const universo = /* @__PURE__ */ new Set([...base.keys(), ...porSku.keys(), ...estoqueManual2 ? estoqueManual2.keys() : []]);
+    const onepet = { disponivel: temReferenciaOnepet, valorSistema: 0, valorContado: totais.custo, sobras: 0, faltas: 0, naoContados: 0, negativos: 0, valorNegativos: 0 };
+    universo.forEach((sku) => {
+      const contado = porSku.get(sku);
+      const info = base.get(sku);
+      const qtdSistema = estoqueDe(sku);
+      const qtdContada = contado ? contado.qtd : 0;
+      const custoUnit = contado ? contado.custoUnit : info ? info.custo : 0;
+      const valorSistema = qtdSistema * custoUnit;
+      onepet.valorSistema += valorSistema;
+      if (qtdSistema < 0) {
+        onepet.negativos++;
+        onepet.valorNegativos += valorSistema;
+      }
+      const diffQtd = qtdContada - qtdSistema;
+      const diffValor = diffQtd * custoUnit;
+      if (!contado) onepet.naoContados += diffValor;
+      else if (diffValor > 0) onepet.sobras += diffValor;
+      else onepet.faltas += diffValor;
+      if (temReferenciaOnepet && Math.abs(diffQtd) > 1e-9) {
+        comparacao.push({
+          sku,
+          contado: !!contado,
+          descricao: contado && contado.descricao || info && info.descricao || "",
+          grupoLinha: info && info.grupoLinha || "",
+          qtdContada,
+          qtdSistema,
+          diffQtd,
+          custoUnit,
+          diffValor,
+          setores: contado ? textoSetores(contado.setores) : "—"
+        });
+      }
+    });
+    onepet.saldo = onepet.valorContado - onepet.valorSistema;
+    comparacao.sort((a, b) => Math.abs(b.diffValor) - Math.abs(a.diffValor) || Math.abs(b.diffQtd) - Math.abs(a.diffQtd) || compararSku(a.sku, b.sku));
+    const eans = /* @__PURE__ */ new Map();
+    desconhecidos.forEach((d) => eans.set(d.ean, (eans.get(d.ean) || 0) + d.qtd));
+    const listaDesconhecidos = [...eans.entries()].filter(([, qtd]) => qtd).map(([ean, qtd]) => ({ ean, qtd })).sort((a, b) => b.qtd - a.qtd || compararSku(a.ean, b.ean));
+    return {
+      totais,
+      porSku,
+      porSetor: porValor(porSetor),
+      porGrupo: porValor(porGrupo),
+      porSubGrupo: porValor(porSubGrupo),
+      top20: contados.filter((l) => l.custoTotal > 0).sort((a, b) => b.custoTotal - a.custoTotal || compararSku(a.sku, b.sku)).slice(0, 20),
+      cobertura,
+      onepet,
+      comparacao,
+      semCusto: contados.filter((l) => l.semCusto).sort((a, b) => compararSku(a.sku, b.sku)),
+      semVenda: contados.filter((l) => l.semVenda).sort((a, b) => compararSku(a.sku, b.sku)),
+      desconhecidos: { lista: listaDesconhecidos, distintos: listaDesconhecidos.length, unidades: listaDesconhecidos.reduce((a, d) => a + d.qtd, 0) },
+      listaOnepet: contados.slice().sort((a, b) => compararSku(a.sku, b.sku)).map((l) => ({ sku: l.sku, descricao: l.descricao, qtd: l.qtd })),
+      parcial: sessoes.some((s) => s.status && s.status !== "finalizada")
+    };
+  }
+  function textoSetores(setores) {
+    return [...setores.entries()].map(([setor, qtd]) => `${setor} ${formatarQtd(qtd)}`).join(" · ");
+  }
+  function prioridades(resultado, { incluirNaoContados = false } = {}) {
+    return incluirNaoContados ? resultado.comparacao : resultado.comparacao.filter((l) => l.contado);
+  }
+  function textoResumo(r, { sessoes = 0, fonte = "" } = {}) {
+    const sinal = (n) => n > 0 ? "+" : "";
+    const linhas = [
+      "RESUMO DO BALANÇO — Coleta Bip-a-Bip (Pet's Go)",
+      `Gerado em: ${(/* @__PURE__ */ new Date()).toLocaleString("pt-BR")}`
+    ];
+    if (fonte) linhas.push(`Fonte: ${fonte}`);
+    if (r.parcial) linhas.push("ATENÇÃO: VALORES PARCIAIS — há sessão ainda em andamento.");
+    linhas.push(
+      "",
+      "NÚMEROS PRINCIPAIS",
+      `- Sessões somadas: ${sessoes}`,
+      `- Valor do estoque contado a CUSTO: ${formatarMoeda(r.totais.custo)}`,
+      `- Valor do estoque contado a VENDA: ${formatarMoeda(r.totais.venda)}`,
+      `- Margem potencial: ${formatarMoeda(r.totais.margem)} (${formatarPct(r.totais.margemPct)} sobre a venda)`,
+      `- SKUs contados: ${r.totais.skus} · unidades: ${formatarQtd(r.totais.unidades)}`
+    );
+    if (r.cobertura.skusBase) {
+      linhas.push(`- Cobertura: ${r.cobertura.skusContados} de ${r.cobertura.skusBase} SKUs da base (${formatarPct(r.cobertura.pctSkus)}); ${formatarPct(r.cobertura.pctValor)} do valor de custo da base; faltam ${r.cobertura.faltam}`);
+    } else {
+      linhas.push("- Cobertura: base de produtos não importada neste computador.");
+    }
+    linhas.push(`- EANs desconhecidos: ${r.desconhecidos.distintos} (${formatarQtd(r.desconhecidos.unidades)} unidades, fora do valor)`);
+    linhas.push(`- Itens contados sem custo: ${r.semCusto.length} · sem preço de venda: ${r.semVenda.length}`);
+    linhas.push("");
+    if (r.onepet.disponivel) {
+      const top = prioridades(r).slice(0, 10);
+      linhas.push("MAIORES IMPACTOS (itens contados × Onepet, a custo)");
+      if (!top.length) linhas.push("- Os itens contados batem com o Onepet.");
+      top.forEach((d, i) => {
+        linhas.push(`${i + 1}. SKU ${d.sku} ${d.descricao} — contado ${formatarQtd(d.qtdContada)}, Onepet ${formatarQtd(d.qtdSistema)} (${sinal(d.diffQtd)}${formatarQtd(d.diffQtd)} un., ${formatarMoeda(d.diffValor)}) — ${d.setores}`);
+      });
+    } else {
+      linhas.push("MAIORES IMPACTOS: sem referência de estoque do Onepet neste computador.");
+    }
+    if (r.semCusto.length) {
+      linhas.push("", "ITENS CONTADOS SEM CUSTO (não entram no valor)");
+      r.semCusto.forEach((l) => linhas.push(`- SKU ${l.sku} ${l.descricao} (${formatarQtd(l.qtd)} un.)`));
+    }
+    return linhas.join("\n");
+  }
+
+  // js/src/fontes.js
+  var CHAVE_CONSOLIDACAO = "consolidacaoAtual";
+  async function salvarConsolidacao({ sessoes, desconhecidos, estoqueManual: estoqueManual2 }) {
+    await setConfig(CHAVE_CONSOLIDACAO, {
+      em: (/* @__PURE__ */ new Date()).toISOString(),
+      sessoes: sessoes.map((s) => ({ ...s, status: "finalizada" })),
+      desconhecidos,
+      estoqueManual: estoqueManual2 ? [...estoqueManual2.entries()] : null
+    });
+  }
+
+  // js/src/consolidador.js
   montarGateSenha({ onLiberado: () => document.getElementById("view-consolidador").classList.remove("hidden") });
   var PALAVRA_CONFIRMACAO = "APAGAR";
   document.getElementById("btnResetarDispositivo").addEventListener("click", async () => {
     const [totalProdutos, correcoes] = await Promise.all([contarProdutos(), listarCorrecoes()]);
     const confirmado = await abrirModal(`
-    <h3 style="color:var(--danger)">\u{1F5D1}\uFE0F Resetar dados deste dispositivo</h3>
-    <p style="color:var(--text-dim)">Isso apaga <b>todas as sess\xF5es de contagem</b> (finalizadas ou em andamento) e o log deste dispositivo \u2014 como se o app tivesse acabado de ser instalado.</p>
-    <p style="color:var(--text-dim)">A base de produtos (<b>${totalProdutos}</b> c\xF3digos), as corre\xE7\xF5es de EAN (<b>${correcoes.length}</b>) e as configura\xE7\xF5es do dispositivo <b>n\xE3o s\xE3o apagadas</b>.</p>
-    <p style="color:var(--danger);font-weight:700">Esta a\xE7\xE3o n\xE3o pode ser desfeita. Ela afeta s\xF3 este dispositivo \u2014 outros PCs e arquivos j\xE1 exportados n\xE3o s\xE3o alterados.</p>
+    <h3 style="color:var(--danger)">🗑️ Resetar dados deste dispositivo</h3>
+    <p style="color:var(--text-dim)">Isso apaga <b>todas as sessões de contagem</b> (finalizadas ou em andamento) e o log deste dispositivo — como se o app tivesse acabado de ser instalado.</p>
+    <p style="color:var(--text-dim)">A base de produtos (<b>${totalProdutos}</b> códigos), as correções de EAN (<b>${correcoes.length}</b>) e as configurações do dispositivo <b>não são apagadas</b>.</p>
+    <p style="color:var(--danger);font-weight:700">Esta ação não pode ser desfeita. Ela afeta só este dispositivo — outros PCs e arquivos já exportados não são alterados.</p>
     <div class="field">
       <label>Digite <b>${PALAVRA_CONFIRMACAO}</b> para confirmar</label>
       <input type="text" id="inputConfirmarReset" autocomplete="off">
@@ -539,7 +839,7 @@
     });
     if (!confirmado) return;
     const resultado = await resetarDadosDispositivo();
-    document.getElementById("statusResetDispositivo").innerHTML = `\u2705 Resetado em ${(/* @__PURE__ */ new Date()).toLocaleString("pt-BR")}: <b>${resultado.sessoesApagadas}</b> sess\xE3o(\xF5es) e <b>${resultado.leiturasApagadas}</b> leitura(s) de log apagadas. Mantidos: base de produtos (${totalProdutos} c\xF3digos) e corre\xE7\xF5es de EAN (${correcoes.length}).`;
+    document.getElementById("statusResetDispositivo").innerHTML = `✅ Resetado em ${(/* @__PURE__ */ new Date()).toLocaleString("pt-BR")}: <b>${resultado.sessoesApagadas}</b> sessão(ões) e <b>${resultado.leiturasApagadas}</b> leitura(s) de log apagadas. Mantidos: base de produtos (${totalProdutos} códigos) e correções de EAN (${correcoes.length}).`;
     toast("Dados de contagem deste dispositivo foram resetados.", "");
   });
   function lerArquivoComoArrayBuffer(file) {
@@ -554,11 +854,17 @@
   var desconhecidosImportados = [];
   var estoqueOnepet = null;
   var produtosPorSku = /* @__PURE__ */ new Map();
+  var produtosBase = [];
+  var estoqueManual = null;
+  window.__bipOcupado = () => sessoesImportadas.length > 0;
+  var analisarImportados = () => analisar({ sessoes: sessoesImportadas, produtos: produtosBase, desconhecidos: desconhecidosImportados, estoqueManual });
+  var guardarParaDashboard = () => salvarConsolidacao({ sessoes: sessoesImportadas, desconhecidos: desconhecidosImportados, estoqueManual });
   var inputArquivos = document.getElementById("inputArquivos");
   var resumoArquivos = document.getElementById("resumoArquivos");
   var cardResumo = document.getElementById("cardResumo");
   var produtosLocaisPromise = (async () => {
     const produtos = await obterTodosProdutos();
+    produtosBase = produtos;
     produtos.forEach((p) => {
       if (!produtosPorSku.has(p.sku)) {
         produtosPorSku.set(p.sku, {
@@ -571,25 +877,12 @@
     });
     if (produtosPorSku.size > 0) {
       estoqueOnepet = new Map([...produtosPorSku.entries()].map(([sku, info]) => [sku, info.estoque]));
-      document.getElementById("resumoOnepet").textContent = `Refer\xEAncia carregada automaticamente da base local: ${produtosPorSku.size} produtos com estoque do Onepet.`;
+      document.getElementById("resumoOnepet").textContent = `Referência carregada automaticamente da base local: ${produtosPorSku.size} produtos com estoque do Onepet.`;
     }
   })();
   function categoriaDoSku(sku) {
     const info = produtosPorSku.get(sku);
     return info && info.grupoLinha ? info.grupoLinha : "Sem categoria";
-  }
-  function agregarPorSku() {
-    const porSku = /* @__PURE__ */ new Map();
-    sessoesImportadas.forEach((s) => {
-      s.itens.forEach((i) => {
-        const atual = porSku.get(i.sku) || { sku: i.sku, qtd: 0, custoTotal: 0, vendaTotal: 0 };
-        atual.qtd += i.qtd;
-        atual.custoTotal += i.valorTotalCusto;
-        atual.vendaTotal += i.valorTotalVenda;
-        porSku.set(i.sku, atual);
-      });
-    });
-    return porSku;
   }
   inputArquivos.addEventListener("change", async () => {
     const arquivos = Array.from(inputArquivos.files);
@@ -598,6 +891,7 @@
     sessoesImportadas = [];
     desconhecidosImportados = [];
     const idsVistos = /* @__PURE__ */ new Set();
+    const desconhecidosVistos = /* @__PURE__ */ new Set();
     let ignorados = [];
     const entradas = [];
     for (const file of arquivos) {
@@ -615,6 +909,10 @@
       }
     }
     for (const { nome, texto } of entradas) {
+      if (/_desconhecidos\.csv$/i.test(nome)) {
+        if (desconhecidosVistos.has(nome + texto)) continue;
+        desconhecidosVistos.add(nome + texto);
+      }
       const linhas = parseCSV(texto);
       if (/_sessao\.csv$/i.test(nome)) {
         if (linhas.length === 0) {
@@ -623,7 +921,7 @@
         }
         const sessaoId = linhas[0].sessao_id;
         if (idsVistos.has(sessaoId)) {
-          ignorados.push(nome + " (sess\xE3o duplicada, ignorada)");
+          ignorados.push(nome + " (sessão duplicada, ignorada)");
           continue;
         }
         idsVistos.add(sessaoId);
@@ -648,11 +946,12 @@
         linhas.forEach((l) => desconhecidosImportados.push({ ean: l.ean, qtd: Number(l.qtd) || 0, arquivo: nome }));
       } else if (/_log\.csv$/i.test(nome)) {
       } else {
-        ignorados.push(nome + " (tipo n\xE3o reconhecido)");
+        ignorados.push(nome + " (tipo não reconhecido)");
       }
     }
-    resumoArquivos.innerHTML = `${sessoesImportadas.length} sess\xE3o(\xF5es) e ${desconhecidosImportados.length} linha(s) de desconhecidos carregadas.` + (ignorados.length ? `<br><span style="color:var(--warn)">Ignorados: ${ignorados.join(", ")}</span>` : "");
+    resumoArquivos.innerHTML = `${sessoesImportadas.length} sessão(ões) e ${desconhecidosImportados.length} linha(s) de desconhecidos carregadas.` + (ignorados.length ? `<br><span style="color:var(--warn)">Ignorados: ${ignorados.join(", ")}</span>` : "");
     renderizarResumo();
+    if (sessoesImportadas.length) await guardarParaDashboard();
   });
   var inputEstoqueOnepet = document.getElementById("inputEstoqueOnepet");
   inputEstoqueOnepet.addEventListener("change", async () => {
@@ -661,46 +960,37 @@
     const texto = await lerArquivoComoTexto(file);
     const linhas = parseCSV(texto);
     estoqueOnepet = new Map(linhas.filter((l) => l.sku).map((l) => [String(l.sku).trim(), Number(l.qtd_sistema) || 0]));
-    document.getElementById("resumoOnepet").textContent = `Refer\xEAncia substitu\xEDda manualmente: ${estoqueOnepet.size} SKUs carregados do arquivo.`;
+    estoqueManual = estoqueOnepet;
+    if (sessoesImportadas.length) await guardarParaDashboard();
+    document.getElementById("resumoOnepet").textContent = `Referência substituída manualmente: ${estoqueOnepet.size} SKUs carregados do arquivo.`;
     renderizarPrioridadeAjuste();
   });
-  function calcularPrioridadeAjuste() {
-    const porSku = agregarPorSku();
-    const todosSkus = /* @__PURE__ */ new Set([...porSku.keys(), ...estoqueOnepet ? estoqueOnepet.keys() : []]);
-    const linhas = [...todosSkus].map((sku) => {
-      const contado = porSku.get(sku);
-      const qtdContada = contado ? contado.qtd : 0;
-      const qtdSistema = estoqueOnepet.get(sku) ?? 0;
-      const custoMedio = contado && contado.qtd > 0 ? contado.custoTotal / contado.qtd : 0;
-      const diffQtd = qtdContada - qtdSistema;
-      return { sku, categoria: categoriaDoSku(sku), qtdContada, qtdSistema, diffQtd, custoMedio, diffValor: diffQtd * custoMedio };
-    }).filter((l) => l.diffQtd !== 0);
-    linhas.sort((a, b) => Math.abs(b.diffValor) - Math.abs(a.diffValor));
-    return linhas;
-  }
+  var MAX_LINHAS_PRIORIDADE = 500;
+  var checkNaoContados = document.getElementById("checkNaoContados");
+  checkNaoContados.addEventListener("change", () => renderizarPrioridadeAjuste());
   function renderizarPrioridadeAjuste() {
     const card = document.getElementById("cardDivergencia");
     if (!estoqueOnepet || sessoesImportadas.length === 0) {
       card.classList.add("hidden");
       return;
     }
-    const linhas = calcularPrioridadeAjuste();
+    const linhas = prioridades(analisarImportados(), { incluirNaoContados: checkNaoContados.checked });
     card.classList.remove("hidden");
-    document.getElementById("tabelaDivergencia").innerHTML = linhas.map((l) => `
+    document.getElementById("tabelaDivergencia").innerHTML = linhas.slice(0, MAX_LINHAS_PRIORIDADE).map((l) => `
     <tr>
-      <td>${l.sku}</td><td>${l.categoria}</td><td>${l.qtdContada}</td><td>${l.qtdSistema}</td>
-      <td style="font-weight:700">${l.diffQtd > 0 ? "+" : ""}${l.diffQtd}</td>
-      <td>${formatarMoeda(l.custoMedio)}</td>
+      <td>${l.sku}</td><td>${l.descricao}</td><td>${formatarQtd(l.qtdContada)}</td><td>${formatarQtd(l.qtdSistema)}</td>
+      <td style="font-weight:700">${l.diffQtd > 0 ? "+" : ""}${formatarQtd(l.diffQtd)}</td>
       <td style="font-weight:700">${formatarMoeda(l.diffValor)}</td>
+      <td>${l.setores}</td>
     </tr>
-  `).join("") || '<tr><td colspan="7" style="color:var(--text-dim)">Tudo bate com o Onepet \u2014 nenhum ajuste priorit\xE1rio agora.</td></tr>';
+  `).join("") || '<tr><td colspan="7" style="color:var(--text-dim)">Os itens contados batem com o Onepet — nenhum ajuste prioritário agora.</td></tr>';
+    document.getElementById("avisoLimitePrioridade").textContent = linhas.length > MAX_LINHAS_PRIORIDADE ? `Mostrando os ${MAX_LINHAS_PRIORIDADE} de maior impacto, de ${linhas.length}. A lista completa está no CSV do Dashboard.` : "";
     const porCategoria = /* @__PURE__ */ new Map();
     linhas.forEach((l) => {
-      const atual = porCategoria.get(l.categoria) || { categoria: l.categoria, impacto: 0 };
-      atual.impacto += l.diffValor;
-      porCategoria.set(l.categoria, atual);
+      const nome = l.grupoLinha || "Sem categoria";
+      porCategoria.set(nome, (porCategoria.get(nome) || 0) + l.diffValor);
     });
-    document.getElementById("tabelaPrioridadeCategoria").innerHTML = [...porCategoria.values()].sort((a, b) => Math.abs(b.impacto) - Math.abs(a.impacto)).map((c) => `<tr><td>${c.categoria}</td><td style="font-weight:700">${formatarMoeda(c.impacto)}</td></tr>`).join("") || '<tr><td colspan="2" style="color:var(--text-dim)">Sem dados.</td></tr>';
+    document.getElementById("tabelaPrioridadeCategoria").innerHTML = [...porCategoria.entries()].sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).map(([nome, impacto]) => `<tr><td>${nome}</td><td style="font-weight:700">${formatarMoeda(impacto)}</td></tr>`).join("") || '<tr><td colspan="2" style="color:var(--text-dim)">Sem dados.</td></tr>';
   }
   function renderizarResumo() {
     if (sessoesImportadas.length === 0) {
@@ -757,7 +1047,7 @@
   }
   document.getElementById("btnGerar").addEventListener("click", () => {
     if (sessoesImportadas.length === 0) {
-      toast("Nenhuma sess\xE3o importada.", "erro");
+      toast("Nenhuma sessão importada.", "erro");
       return;
     }
     const carimbo = carimboArquivo();
@@ -816,67 +1106,16 @@
     setTimeout(() => URL.revokeObjectURL(url), 1e4);
     toast("4 arquivos gerados dentro de CONSOLIDACAO_" + carimbo + ".zip", "");
   });
-  function montarTextoResumo() {
-    const porSku = agregarPorSku();
-    const totalSkus = porSku.size;
-    const totalUnidades = [...porSku.values()].reduce((a, i) => a + i.qtd, 0);
-    const totalCusto = [...porSku.values()].reduce((a, i) => a + i.custoTotal, 0);
-    const totalVenda = [...porSku.values()].reduce((a, i) => a + i.vendaTotal, 0);
-    const totalPorEan = /* @__PURE__ */ new Map();
-    desconhecidosImportados.forEach((d) => totalPorEan.set(d.ean, (totalPorEan.get(d.ean) || 0) + d.qtd));
-    let linhas = [];
-    linhas.push("RESUMO DO BALAN\xC7O \u2014 Coleta Bip-a-Bip (Pet's Go)");
-    linhas.push(`Gerado em: ${(/* @__PURE__ */ new Date()).toLocaleString("pt-BR")}`);
-    linhas.push("");
-    linhas.push("N\xDAMEROS PRINCIPAIS");
-    linhas.push(`- Sess\xF5es consolidadas: ${sessoesImportadas.length}`);
-    linhas.push(`- SKUs distintos contados: ${totalSkus}`);
-    linhas.push(`- Unidades totais contadas: ${totalUnidades}`);
-    linhas.push(`- Valor total do estoque a CUSTO: ${formatarMoeda(totalCusto)}`);
-    linhas.push(`- Valor total do estoque a VENDA: ${formatarMoeda(totalVenda)}`);
-    linhas.push(`- EANs desconhecidos (sem cadastro): ${totalPorEan.size}`);
-    linhas.push("");
-    if (estoqueOnepet) {
-      const prioridades = calcularPrioridadeAjuste();
-      linhas.push(`TOP ${Math.min(10, prioridades.length)} PRIORIDADES DE AJUSTE NO ONEPET (maior impacto financeiro, de ${prioridades.length} no total)`);
-      if (prioridades.length === 0) {
-        linhas.push("- Nenhum ajuste priorit\xE1rio \u2014 tudo bate com o Onepet.");
-      } else {
-        prioridades.slice(0, 10).forEach((d) => {
-          linhas.push(`- SKU ${d.sku} (${d.categoria}): contado ${d.qtdContada} \xD7 Onepet ${d.qtdSistema} (${d.diffQtd > 0 ? "+" : ""}${d.diffQtd} un., impacto ${formatarMoeda(d.diffValor)})`);
-        });
-      }
-    } else {
-      linhas.push("PRIORIDADE DE AJUSTE: sem refer\xEAncia do Onepet dispon\xEDvel (importe a base de produtos com a coluna Estoque, ou envie o CSV manual).");
-    }
-    linhas.push("");
-    linhas.push(`DESCONHECIDOS (EAN sem cadastro, ${totalPorEan.size} distintos)`);
-    if (totalPorEan.size === 0) {
-      linhas.push("- Nenhum.");
-    } else {
-      [...totalPorEan.entries()].sort((a, b) => b[1] - a[1]).forEach(([ean, qtd]) => {
-        linhas.push(`- EAN ${ean}: ${qtd} unidade(s)`);
-      });
-    }
-    return linhas.join("\n");
-  }
   document.getElementById("btnResumoIA").addEventListener("click", async () => {
     if (sessoesImportadas.length === 0) {
-      toast("Nenhuma sess\xE3o importada.", "erro");
+      toast("Nenhuma sessão importada.", "erro");
       return;
     }
-    const status = document.getElementById("statusResumoIA");
+    await produtosLocaisPromise;
     const textarea = document.getElementById("textoResumoIA");
-    const acoes = document.getElementById("acoesResumoIA");
-    const texto = montarTextoResumo();
-    textarea.value = texto;
+    textarea.value = textoResumo(analisarImportados(), { sessoes: sessoesImportadas.length, fonte: "arquivos .zip importados no Consolidador" });
     textarea.classList.remove("hidden");
-    acoes.classList.remove("hidden");
-    if (!navigator.onLine) {
-      status.textContent = "Sem conex\xE3o \u2014 resumo executivo por IA indispon\xEDvel agora. O texto bruto abaixo j\xE1 est\xE1 pronto.";
-      return;
-    }
-    status.textContent = "N\xFAmeros e prioridades calculados abaixo. A transforma\xE7\xE3o em resumo executivo por IA ainda depende de um backend com a chave da Anthropic (n\xE3o configurado nesta vers\xE3o) \u2014 por ora, use o texto bruto.";
+    document.getElementById("acoesResumoIA").classList.remove("hidden");
   });
   document.getElementById("btnCopiarResumoIA").addEventListener("click", async () => {
     const texto = document.getElementById("textoResumoIA").value;
@@ -884,7 +1123,7 @@
       await navigator.clipboard.writeText(texto);
       toast("Texto copiado.", "");
     } catch (e) {
-      toast("N\xE3o foi poss\xEDvel copiar automaticamente \u2014 selecione o texto manualmente.", "erro");
+      toast("Não foi possível copiar automaticamente — selecione o texto manualmente.", "erro");
     }
   });
   document.getElementById("btnBaixarResumoIA").addEventListener("click", () => {

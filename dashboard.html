@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Dashboard do Estoque — Bip-a-Bip</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0f1420">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body class="pagina-dashboard">
+<div class="topbar">
+  <div class="brand">💰 Dashboard do Estoque</div>
+  <div><a href="consolidador.html" class="btn ghost" style="text-decoration:none">← Área do Gerente</a></div>
+</div>
+
+<div class="container" id="view-login">
+  <div class="card" style="max-width:420px;margin:2em auto">
+    <h2>🔒 Área do Gerente</h2>
+    <p id="loginInstrucao" style="color:var(--text-dim)">Carregando…</p>
+    <div class="field">
+      <label id="lblSenha">Senha</label>
+      <input type="password" id="inputSenha" autocomplete="off">
+    </div>
+    <div class="field hidden" id="campoConfirmarSenha">
+      <label>Confirmar senha</label>
+      <input type="password" id="inputSenhaConfirmar" autocomplete="off">
+    </div>
+    <button id="btnEntrar" class="primary" style="width:100%">Entrar</button>
+    <div id="loginErro" style="color:var(--danger);margin-top:0.8em"></div>
+  </div>
+</div>
+
+<div class="container hidden" id="view-dashboard">
+  <div class="card nao-imprimir">
+    <h2>De onde vêm os números</h2>
+    <div class="field">
+      <select id="selectFonte">
+        <option value="dispositivo">Sessões deste computador (inclui as que estão em andamento)</option>
+        <option value="consolidado">Arquivos .zip importados no Consolidador (vários setores / PCs)</option>
+      </select>
+    </div>
+    <div id="listaSessoes"></div>
+    <div id="infoConsolidado" style="color:var(--text-dim)"></div>
+    <div class="row" style="margin-top:1em">
+      <button id="btnAtualizar">🔄 Atualizar</button>
+      <button id="btnExportarCSV">⬇ Exportar CSV</button>
+      <button id="btnImprimir">🖨️ PDF / Imprimir</button>
+    </div>
+  </div>
+
+  <div class="so-imprimir">
+    <h1>Dashboard do Estoque — Pet's Go</h1>
+    <p id="cabecalhoImpressao"></p>
+  </div>
+
+  <div id="avisos"></div>
+  <div class="card hidden" id="vazio">Nenhuma contagem para mostrar. Escolha outra fonte, ou faça uma sessão de contagem.</div>
+
+  <div id="conteudo" class="hidden">
+    <div class="card destaque">
+      <div class="rotulo">Valor total do estoque contado a CUSTO <span class="pill pausada hidden" id="seloParcial">parcial</span></div>
+      <div class="valor-principal" id="vCusto"></div>
+      <div class="trio">
+        <div><div class="rotulo">A venda</div><div class="valor" id="vVenda"></div></div>
+        <div><div class="rotulo">Margem potencial</div><div class="valor" id="vMargem"></div></div>
+        <div><div class="rotulo">Margem %</div><div class="valor" id="vMargemPct"></div></div>
+      </div>
+      <p class="nota">Margem = venda menos custo, só dos itens que têm os dois cadastrados. % sobre o preço de venda.</p>
+    </div>
+
+    <div class="card">
+      <h2>Cobertura do balanço</h2>
+      <div id="blocoCobertura"></div>
+    </div>
+
+    <div class="card">
+      <h2>Referência Onepet (a preço de custo)</h2>
+      <div id="blocoOnepet"></div>
+    </div>
+
+    <div class="card">
+      <h2>Valor por setor</h2>
+      <div class="tabela-scroll"><table><thead><tr><th>Setor</th><th>Unidades</th><th>A custo</th><th>A venda</th><th>Margem</th></tr></thead><tbody id="tSetor"></tbody></table></div>
+    </div>
+    <div class="card">
+      <h2>Valor por Grupo linha</h2>
+      <div class="tabela-scroll"><table><thead><tr><th>Grupo linha</th><th>Unidades</th><th>A custo</th><th>A venda</th><th>Margem</th></tr></thead><tbody id="tGrupo"></tbody></table></div>
+    </div>
+    <div class="card">
+      <h2>Valor por Sub grupo</h2>
+      <div class="tabela-scroll"><table><thead><tr><th>Grupo › Sub grupo</th><th>Unidades</th><th>A custo</th><th>A venda</th><th>Margem</th></tr></thead><tbody id="tSubGrupo"></tbody></table></div>
+    </div>
+    <div class="card">
+      <h2>Top 20 produtos por valor a custo</h2>
+      <div class="tabela-scroll"><table><thead><tr><th>#</th><th>SKU</th><th>Descrição</th><th>Qtd.</th><th>Custo unit.</th><th>A custo</th></tr></thead><tbody id="tTop"></tbody></table></div>
+    </div>
+
+    <div class="card">
+      <h2>🎯 Prioridade de Ajuste</h2>
+      <p class="nota">Ordenada pelo maior impacto em R$ de custo. Diferença é o resultado esperado de contar o estoque de verdade — a lista serve para decidir por onde começar.</p>
+      <label class="opcao nao-imprimir"><input type="checkbox" id="checkNaoContados"> Incluir produtos com estoque no Onepet que ainda não foram contados</label>
+      <div class="tabela-scroll"><table><thead><tr><th>SKU</th><th>Descrição</th><th>Contado</th><th>Onepet</th><th>Dif. (un.)</th><th>Dif. (R$)</th><th>Setor</th></tr></thead><tbody id="tPrioridade"></tbody></table></div>
+      <p class="nota" id="notaPrioridade"></p>
+    </div>
+
+    <div class="card">
+      <h2>Contados sem custo ou sem preço de venda</h2>
+      <p class="nota">Sem custo, o item não entra no valor a custo; sem preço de venda, não entra no valor a venda; nos dois casos fica fora da margem. Vale completar no Onepet e reimportar.</p>
+      <div class="tabela-scroll"><table><thead><tr><th>SKU</th><th>Descrição</th><th>Qtd.</th><th>Falta cadastrar</th></tr></thead><tbody id="tSemPreco"></tbody></table></div>
+    </div>
+
+    <div class="card">
+      <h2>Desconhecidos (EAN fora da base)</h2>
+      <p id="resumoDesconhecidos"></p>
+      <div class="tabela-scroll"><table><thead><tr><th>EAN</th><th>Qtd.</th></tr></thead><tbody id="tDesconhecidos"></tbody></table></div>
+    </div>
+
+    <div class="card nao-imprimir">
+      <h2>📝 Resumo do Balanço</h2>
+      <textarea id="textoResumo" rows="14" readonly></textarea>
+      <div class="row" style="margin-top:0.8em">
+        <button id="btnCopiarResumo" class="primary">Copiar texto</button>
+        <button id="btnBaixarResumo">Baixar .txt</button>
+      </div>
+    </div>
+
+    <div class="card nao-imprimir">
+      <h2>✅ Pronto para lançar no Onepet</h2>
+      <p class="nota" id="notaLancar"></p>
+      <button id="btnExportarOnepet" class="primary">⬇ Exportar lista (CSV)</button>
+      <div class="tabela-scroll" style="margin-top:0.8em"><table><thead><tr><th>SKU</th><th>Quantidade final</th><th>Descrição</th></tr></thead><tbody id="tLancar"></tbody></table></div>
+    </div>
+  </div>
+</div>
+
+<div id="toastContainer"></div>
+<script src="js/dashboard.js"></script>
+</body>
+</html>

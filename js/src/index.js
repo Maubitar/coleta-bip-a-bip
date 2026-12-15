@@ -1,9 +1,11 @@
-import './swRegistro.js';
-import { contarProdutos, listarSessoes, getConfig } from './db.js';
+import { listarSessoes, getConfig } from './db.js';
+import { renderizarStatusBase } from './statusBase.js';
+import { textoVersao } from './swRegistro.js';
 import { nomeDispositivoPadrao, formatarDataHora } from './util.js';
 
 const maquina = nomeDispositivoPadrao();
 document.getElementById('infoDispositivo').textContent = `Dispositivo: ${maquina}`;
+document.getElementById('infoVersao').textContent = textoVersao();
 
 (async () => {
   const ultimoBackup = await getConfig('ultimoBackupEm', null);
@@ -12,13 +14,7 @@ document.getElementById('infoDispositivo').textContent = `Dispositivo: ${maquina
     document.getElementById('cardLembreteBackup').classList.remove('hidden');
   }
 
-  const total = await contarProdutos();
-  const statusBase = document.getElementById('statusBase');
-  if (total > 0) {
-    statusBase.innerHTML = `Base de produtos carregada: <b>${total}</b> EANs mapeados.`;
-  } else {
-    statusBase.innerHTML = `<span style="color:var(--warn)">Nenhuma base de produtos importada ainda.</span> Vá em Configurações para importar o base_produtos.csv.`;
-  }
+  await renderizarStatusBase([document.getElementById('statusBase')]);
 
   const abertas = await listarSessoes({ maquina, status: 'aberta' });
   const pausadas = await listarSessoes({ maquina, status: 'pausada' });

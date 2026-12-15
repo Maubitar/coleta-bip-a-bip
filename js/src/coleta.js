@@ -8,6 +8,7 @@ import {
 import { uuid, agoraISO, formatarDataHora, nomeDispositivoPadrao, tocarBip, tocarAlerta, distanciaEdicaoAteUm } from './util.js';
 import { toast, abrirModal, confirmar } from './ui.js';
 import { exportarArquivosSessao } from './exportarSessao.js';
+import { renderizarStatusBase } from './statusBase.js';
 
 const JANELA_REPETICAO_MS = 10000;
 const LIMITE_REPETICAO = 15;
@@ -15,6 +16,9 @@ const MAX_LINHAS_LISTA = 500; // teto de segurança pro DOM, mesmo com milhares 
 
 const SETORES_PADRAO = ['Depósito', 'Loja', 'Banho e Tosa', 'Outros'];
 const maquina = nomeDispositivoPadrao();
+
+// Enquanto há contagem na tela, a atualização automática não recarrega a página — só avisa.
+window.__bipOcupado = () => !views.contagem.classList.contains('hidden') || !views.finalizacao.classList.contains('hidden');
 
 const views = {
   sessao: document.getElementById('view-sessao'),
@@ -245,7 +249,7 @@ async function entrarNaSessao(sessaoId) {
   document.getElementById('avisoRepeticao').classList.add('hidden');
   const [produtos, correcoes] = await Promise.all([obterTodosProdutos(), listarCorrecoes()]);
   indiceEansConhecidos = [
-    ...produtos.map((p) => ({ ean: p.ean, sku: p.sku, descricao: p.descricao })),
+    ...produtos.filter((p) => !p.ean.startsWith('SEM-EAN:')).map((p) => ({ ean: p.ean, sku: p.sku, descricao: p.descricao })),
     ...correcoes.map((c) => ({ ean: c.ean, sku: c.sku, descricao: c.descricao })),
   ];
 
@@ -523,6 +527,7 @@ document.addEventListener('keydown', (ev) => {
 // ---------------- Inicialização ----------------
 
 (async () => {
+  renderizarStatusBase([document.getElementById('avisoBaseSessao'), document.getElementById('avisoBaseContagem')], { somenteProblemas: true });
   await popularSetores();
   await popularOperadores();
   await popularSessoesAbertas();

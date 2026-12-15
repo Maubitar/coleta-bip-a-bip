@@ -1,0 +1,831 @@
+// Gerado automaticamente a partir de js/src/dashboard.js — não editar direto. Ver js/src/.
+(() => {
+  // js/src/versao.js
+  var BUILD = "24999a8";
+
+  // js/src/swRegistro.js
+  var URL_PUBLICADA = "https://maubitar.github.io/coleta-bip-a-bip/";
+  var INTERVALO_CHECAGEM_MS = 15 * 60 * 1e3;
+  var viaArquivo = location.protocol === "file:";
+  var registro = null;
+  function ocupado() {
+    if (document.querySelector(".modal-overlay")) return true;
+    try {
+      return typeof window.__bipOcupado === "function" && window.__bipOcupado();
+    } catch (e) {
+      return false;
+    }
+  }
+  async function atualizarAgora() {
+    try {
+      if (registro) await registro.update();
+      if (window.caches) {
+        const nomes = await caches.keys();
+        if (navigator.onLine) await Promise.all(nomes.filter((n) => n.startsWith("bipabip-")).map((n) => caches.delete(n)));
+      }
+    } catch (e) {
+    }
+    window.location.reload();
+  }
+  function mostrarAvisoNovaVersao(versaoNova) {
+    if (document.getElementById("avisoNovaVersao")) return;
+    const barra = document.createElement("div");
+    barra.id = "avisoNovaVersao";
+    barra.className = "aviso-versao";
+    const texto = document.createElement("span");
+    texto.textContent = viaArquivo ? `Nova versão disponível (${versaoNova}). Este computador abre o app de uma pasta — peça ao gerente para atualizar a pasta.` : "Nova versão disponível.";
+    barra.appendChild(texto);
+    if (!viaArquivo) {
+      const botao = document.createElement("button");
+      botao.className = "primary";
+      botao.textContent = "Atualizar";
+      botao.addEventListener("click", atualizarAgora);
+      barra.appendChild(botao);
+    }
+    document.body.prepend(barra);
+  }
+  async function checarVersaoPublicada() {
+    try {
+      const url = (viaArquivo ? URL_PUBLICADA : "") + "versao.json";
+      const resposta = await fetch(url, { cache: "no-store" });
+      if (!resposta.ok) return;
+      const publicada = await resposta.json();
+      if (!publicada.build || publicada.build === BUILD) return;
+      if (registro) registro.update().catch(() => {
+      });
+      mostrarAvisoNovaVersao(publicada.versao);
+    } catch (e) {
+    }
+  }
+  if ("serviceWorker" in navigator && !viaArquivo) {
+    let tinhaControlador = !!navigator.serviceWorker.controller;
+    let jaRecarregou = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (!tinhaControlador) {
+        tinhaControlador = true;
+        return;
+      }
+      if (jaRecarregou) return;
+      if (ocupado()) {
+        mostrarAvisoNovaVersao("");
+        return;
+      }
+      jaRecarregou = true;
+      window.location.reload();
+    });
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then((reg) => {
+        registro = reg;
+        reg.update().catch(() => {
+        });
+      }).catch(() => {
+      });
+    });
+  }
+  window.addEventListener("load", () => {
+    checarVersaoPublicada();
+    setInterval(checarVersaoPublicada, INTERVALO_CHECAGEM_MS);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) checarVersaoPublicada();
+    });
+  });
+
+  // js/src/util.js
+  function carimboArquivo(data = /* @__PURE__ */ new Date()) {
+    const p = (n) => String(n).padStart(2, "0");
+    return data.getFullYear().toString() + p(data.getMonth() + 1) + p(data.getDate()) + "_" + p(data.getHours()) + p(data.getMinutes()) + p(data.getSeconds());
+  }
+  function formatarDataHora(iso) {
+    if (!iso) return "—";
+    const d = new Date(iso);
+    const p = (n) => String(n).padStart(2, "0");
+    return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  }
+  function baixarArquivo(nome, conteudo, tipo = "text/csv;charset=utf-8") {
+    const blob = new Blob(["\uFEFF" + conteudo], { type: tipo });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = nome;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1e4);
+  }
+  function formatarMoeda(valor) {
+    return (Number(valor) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  }
+
+  // js/src/db.js
+  var DB_NAME = "bipabip_db";
+  var DB_VERSION = 2;
+  var _dbPromise = null;
+  function abrirDB() {
+    if (_dbPromise) return _dbPromise;
+    _dbPromise = new Promise((resolve, reject) => {
+      const req = indexedDB.open(DB_NAME, DB_VERSION);
+      req.onupgradeneeded = (ev) => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains("produtos")) {
+          const s = db.createObjectStore("produtos", { keyPath: "ean" });
+          s.createIndex("sku", "sku", { unique: false });
+        }
+        if (!db.objectStoreNames.contains("correcoes")) {
+          const s = db.createObjectStore("correcoes", { keyPath: "ean" });
+          s.createIndex("sku", "sku", { unique: false });
+        }
+        if (!db.objectStoreNames.contains("sessoes")) {
+          const s = db.createObjectStore("sessoes", { keyPath: "id" });
+          s.createIndex("status", "status", { unique: false });
+          s.createIndex("maquina", "maquina", { unique: false });
+        }
+        if (!db.objectStoreNames.contains("log")) {
+          const s = db.createObjectStore("log", { keyPath: "id", autoIncrement: true });
+          s.createIndex("sessaoId", "sessaoId", { unique: false });
+        }
+        if (!db.objectStoreNames.contains("itens")) {
+          const s = db.createObjectStore("itens", { keyPath: "id" });
+          s.createIndex("sessaoId", "sessaoId", { unique: false });
+        }
+        if (!db.objectStoreNames.contains("config")) {
+          db.createObjectStore("config", { keyPath: "key" });
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+      req.onblocked = () => reject(new Error("Upgrade do banco bloqueado por outra aba aberta."));
+    });
+    return _dbPromise;
+  }
+  function tx(db, stores, modo, executor) {
+    return new Promise((resolve, reject) => {
+      const t = db.transaction(stores, modo);
+      let resultado2;
+      t.oncomplete = () => resolve(resultado2);
+      t.onerror = () => reject(t.error);
+      t.onabort = () => reject(t.error || new Error("Transação abortada"));
+      Promise.resolve(executor(t)).then((r) => {
+        resultado2 = r;
+      }).catch((e) => {
+        try {
+          t.abort();
+        } catch (_) {
+        }
+        reject(e);
+      });
+    });
+  }
+  function reqProm(request) {
+    return new Promise((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+  }
+  async function getConfig(chave, padrao = null) {
+    const db = await abrirDB();
+    return tx(db, ["config"], "readonly", async (t) => {
+      const r = await reqProm(t.objectStore("config").get(chave));
+      return r ? r.value : padrao;
+    });
+  }
+  async function setConfig(chave, valor) {
+    const db = await abrirDB();
+    return tx(db, ["config"], "readwrite", async (t) => {
+      t.objectStore("config").put({ key: chave, value: valor });
+    });
+  }
+  async function contarProdutos() {
+    const db = await abrirDB();
+    return tx(db, ["produtos"], "readonly", async (t) => {
+      return await reqProm(t.objectStore("produtos").count());
+    });
+  }
+  async function obterTodosProdutos() {
+    const db = await abrirDB();
+    return tx(db, ["produtos"], "readonly", async (t) => {
+      return await reqProm(t.objectStore("produtos").getAll());
+    });
+  }
+  async function listarSessoes({ maquina = null, status = null } = {}) {
+    const db = await abrirDB();
+    return tx(db, ["sessoes"], "readonly", async (t) => {
+      const todas = await reqProm(t.objectStore("sessoes").getAll());
+      return todas.filter((s) => (maquina ? s.maquina === maquina : true) && (status ? s.status === status : true));
+    });
+  }
+  async function obterItensSessao(sessaoId) {
+    const db = await abrirDB();
+    return tx(db, ["itens"], "readonly", async (t) => {
+      const idx = t.objectStore("itens").index("sessaoId");
+      return await reqProm(idx.getAll(IDBKeyRange.only(sessaoId)));
+    });
+  }
+
+  // js/src/auth.js
+  var CHAVE_HASH = "senhaGerenteHash";
+  var CHAVE_SALT = "senhaGerenteSalt";
+  function paraHex(buffer) {
+    return [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  function gerarSalt() {
+    const arr = crypto.getRandomValues(new Uint8Array(16));
+    return paraHex(arr.buffer);
+  }
+  async function hashSenha(senha, salt) {
+    const dados = new TextEncoder().encode(`${salt}:${senha}`);
+    const buffer = await crypto.subtle.digest("SHA-256", dados);
+    return paraHex(buffer);
+  }
+  async function senhaGerenteConfigurada() {
+    return await getConfig(CHAVE_HASH, null) !== null;
+  }
+  async function definirSenhaGerente(novaSenha) {
+    const salt = gerarSalt();
+    const hash = await hashSenha(novaSenha, salt);
+    await setConfig(CHAVE_SALT, salt);
+    await setConfig(CHAVE_HASH, hash);
+  }
+  async function verificarSenhaGerente(senha) {
+    const salt = await getConfig(CHAVE_SALT, null);
+    const hashArmazenado = await getConfig(CHAVE_HASH, null);
+    if (!salt || !hashArmazenado) return false;
+    const hash = await hashSenha(senha, salt);
+    return hash === hashArmazenado;
+  }
+
+  // js/src/authGate.js
+  function montarGateSenha({ viewLoginId = "view-login", onLiberado }) {
+    const viewLogin = document.getElementById(viewLoginId);
+    const inputSenha = document.getElementById("inputSenha");
+    const inputSenhaConfirmar = document.getElementById("inputSenhaConfirmar");
+    const campoConfirmarSenha = document.getElementById("campoConfirmarSenha");
+    const loginInstrucao = document.getElementById("loginInstrucao");
+    const lblSenha = document.getElementById("lblSenha");
+    const loginErro = document.getElementById("loginErro");
+    const btnEntrar = document.getElementById("btnEntrar");
+    let modoDefinirSenha = false;
+    async function iniciar() {
+      modoDefinirSenha = !await senhaGerenteConfigurada();
+      if (modoDefinirSenha) {
+        loginInstrucao.textContent = "Nenhuma senha definida ainda. Crie a senha de acesso à área do Gerente (só ela mostra valores em R$).";
+        lblSenha.textContent = "Nova senha";
+        campoConfirmarSenha.classList.remove("hidden");
+        btnEntrar.textContent = "Definir e entrar";
+      } else {
+        loginInstrucao.textContent = "Digite a senha do Gerente para continuar.";
+        lblSenha.textContent = "Senha";
+        campoConfirmarSenha.classList.add("hidden");
+        btnEntrar.textContent = "Entrar";
+      }
+      inputSenha.value = "";
+      inputSenhaConfirmar.value = "";
+      loginErro.textContent = "";
+      inputSenha.focus();
+    }
+    async function tentarEntrar() {
+      loginErro.textContent = "";
+      const senha = inputSenha.value;
+      if (!senha || senha.length < 4) {
+        loginErro.textContent = "A senha precisa ter pelo menos 4 caracteres.";
+        return;
+      }
+      if (modoDefinirSenha) {
+        if (senha !== inputSenhaConfirmar.value) {
+          loginErro.textContent = "As senhas não conferem.";
+          return;
+        }
+        await definirSenhaGerente(senha);
+        viewLogin.classList.add("hidden");
+        onLiberado();
+        return;
+      }
+      const ok = await verificarSenhaGerente(senha);
+      if (ok) {
+        viewLogin.classList.add("hidden");
+        onLiberado();
+        return;
+      }
+      loginErro.textContent = "Senha incorreta.";
+      inputSenha.value = "";
+      inputSenha.focus();
+    }
+    btnEntrar.addEventListener("click", tentarEntrar);
+    inputSenha.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" && campoConfirmarSenha.classList.contains("hidden")) tentarEntrar();
+    });
+    inputSenhaConfirmar.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") tentarEntrar();
+    });
+    iniciar();
+  }
+
+  // js/src/analise.js
+  var formatarQtd = (n) => (Number(n) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
+  var formatarPct = (n) => `${(Number(n) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+  var compararSku = (a, b) => String(a).localeCompare(String(b), "pt-BR", { numeric: true });
+  function mapaBase(produtos2) {
+    const base = /* @__PURE__ */ new Map();
+    produtos2.forEach((p) => {
+      if (base.has(p.sku)) return;
+      base.set(p.sku, {
+        sku: p.sku,
+        descricao: p.descricao || "",
+        grupoLinha: p.grupoLinha || "",
+        subGrupo: p.subGrupo || "",
+        custo: p.custo || 0,
+        venda: p.venda || 0,
+        estoque: p.estoque || 0
+      });
+    });
+    return base;
+  }
+  function acumular(mapa, nome, item) {
+    const linha = mapa.get(nome) || { nome, unidades: 0, custo: 0, venda: 0, margem: 0 };
+    linha.unidades += item.qtd;
+    linha.custo += item.custo;
+    linha.venda += item.venda;
+    linha.margem += item.margem;
+    mapa.set(nome, linha);
+  }
+  var porValor = (mapa) => [...mapa.values()].sort((a, b) => b.custo - a.custo || compararSku(a.nome, b.nome));
+  function analisar({ sessoes, produtos: produtos2 = [], desconhecidos = [], estoqueManual = null }) {
+    const base = mapaBase(produtos2);
+    const porSku = /* @__PURE__ */ new Map();
+    const porSetor = /* @__PURE__ */ new Map();
+    const porGrupo = /* @__PURE__ */ new Map();
+    const porSubGrupo = /* @__PURE__ */ new Map();
+    const totais = { unidades: 0, custo: 0, venda: 0, margem: 0, vendaComMargem: 0 };
+    sessoes.forEach((s) => {
+      s.itens.forEach((i) => {
+        if (!i.sku || !i.qtd) return;
+        const info = base.get(i.sku);
+        const custo = i.valorTotalCusto || 0;
+        const venda = i.valorTotalVenda || 0;
+        const temMargem = custo > 0 && venda > 0;
+        const item = { qtd: i.qtd, custo, venda, margem: temMargem ? venda - custo : 0 };
+        totais.unidades += item.qtd;
+        totais.custo += custo;
+        totais.venda += venda;
+        totais.margem += item.margem;
+        if (temMargem) totais.vendaComMargem += venda;
+        acumular(porSetor, s.setor || "Sem setor", item);
+        const grupo = info && info.grupoLinha || "Sem grupo";
+        acumular(porGrupo, grupo, item);
+        acumular(porSubGrupo, `${grupo} › ${info && info.subGrupo || "Sem sub grupo"}`, item);
+        const linha = porSku.get(i.sku) || {
+          sku: i.sku,
+          descricao: info && info.descricao || i.descricao || "",
+          grupoLinha: info && info.grupoLinha || "",
+          naBase: !!info,
+          qtd: 0,
+          custoTotal: 0,
+          vendaTotal: 0,
+          setores: /* @__PURE__ */ new Map()
+        };
+        linha.qtd += i.qtd;
+        linha.custoTotal += custo;
+        linha.vendaTotal += venda;
+        linha.setores.set(s.setor, (linha.setores.get(s.setor) || 0) + i.qtd);
+        porSku.set(i.sku, linha);
+      });
+    });
+    porSku.forEach((l) => {
+      l.custoUnit = l.qtd ? l.custoTotal / l.qtd : 0;
+      l.vendaUnit = l.qtd ? l.vendaTotal / l.qtd : 0;
+      l.semCusto = !(l.custoTotal > 0);
+      l.semVenda = !(l.vendaTotal > 0);
+    });
+    totais.skus = porSku.size;
+    totais.margemPct = totais.vendaComMargem ? totais.margem / totais.vendaComMargem * 100 : 0;
+    const contados = [...porSku.values()];
+    const estoqueDe = (sku) => {
+      if (estoqueManual) return estoqueManual.get(sku) ?? 0;
+      const info = base.get(sku);
+      return info ? info.estoque : 0;
+    };
+    const temReferenciaOnepet = !!estoqueManual || [...base.values()].some((p) => p.estoque !== 0);
+    const cobertura = {
+      skusBase: base.size,
+      skusContados: 0,
+      skusFora: 0,
+      faltam: 0,
+      faltamComEstoque: 0,
+      valorBase: 0,
+      valorContado: 0,
+      valorFalta: 0
+    };
+    base.forEach((p, sku) => {
+      const valor = Math.max(estoqueDe(sku), 0) * p.custo;
+      cobertura.valorBase += valor;
+      if (porSku.has(sku)) {
+        cobertura.skusContados++;
+        cobertura.valorContado += valor;
+      } else {
+        cobertura.faltam++;
+        if (estoqueDe(sku) > 0) cobertura.faltamComEstoque++;
+        cobertura.valorFalta += valor;
+      }
+    });
+    cobertura.skusFora = porSku.size - cobertura.skusContados;
+    cobertura.pctSkus = cobertura.skusBase ? cobertura.skusContados / cobertura.skusBase * 100 : 0;
+    cobertura.pctValor = cobertura.valorBase ? cobertura.valorContado / cobertura.valorBase * 100 : 0;
+    const comparacao = [];
+    const universo = /* @__PURE__ */ new Set([...base.keys(), ...porSku.keys(), ...estoqueManual ? estoqueManual.keys() : []]);
+    const onepet = { disponivel: temReferenciaOnepet, valorSistema: 0, valorContado: totais.custo, sobras: 0, faltas: 0, naoContados: 0, negativos: 0, valorNegativos: 0 };
+    universo.forEach((sku) => {
+      const contado = porSku.get(sku);
+      const info = base.get(sku);
+      const qtdSistema = estoqueDe(sku);
+      const qtdContada = contado ? contado.qtd : 0;
+      const custoUnit = contado ? contado.custoUnit : info ? info.custo : 0;
+      const valorSistema = qtdSistema * custoUnit;
+      onepet.valorSistema += valorSistema;
+      if (qtdSistema < 0) {
+        onepet.negativos++;
+        onepet.valorNegativos += valorSistema;
+      }
+      const diffQtd = qtdContada - qtdSistema;
+      const diffValor = diffQtd * custoUnit;
+      if (!contado) onepet.naoContados += diffValor;
+      else if (diffValor > 0) onepet.sobras += diffValor;
+      else onepet.faltas += diffValor;
+      if (temReferenciaOnepet && Math.abs(diffQtd) > 1e-9) {
+        comparacao.push({
+          sku,
+          contado: !!contado,
+          descricao: contado && contado.descricao || info && info.descricao || "",
+          grupoLinha: info && info.grupoLinha || "",
+          qtdContada,
+          qtdSistema,
+          diffQtd,
+          custoUnit,
+          diffValor,
+          setores: contado ? textoSetores(contado.setores) : "—"
+        });
+      }
+    });
+    onepet.saldo = onepet.valorContado - onepet.valorSistema;
+    comparacao.sort((a, b) => Math.abs(b.diffValor) - Math.abs(a.diffValor) || Math.abs(b.diffQtd) - Math.abs(a.diffQtd) || compararSku(a.sku, b.sku));
+    const eans = /* @__PURE__ */ new Map();
+    desconhecidos.forEach((d) => eans.set(d.ean, (eans.get(d.ean) || 0) + d.qtd));
+    const listaDesconhecidos = [...eans.entries()].filter(([, qtd]) => qtd).map(([ean, qtd]) => ({ ean, qtd })).sort((a, b) => b.qtd - a.qtd || compararSku(a.ean, b.ean));
+    return {
+      totais,
+      porSku,
+      porSetor: porValor(porSetor),
+      porGrupo: porValor(porGrupo),
+      porSubGrupo: porValor(porSubGrupo),
+      top20: contados.filter((l) => l.custoTotal > 0).sort((a, b) => b.custoTotal - a.custoTotal || compararSku(a.sku, b.sku)).slice(0, 20),
+      cobertura,
+      onepet,
+      comparacao,
+      semCusto: contados.filter((l) => l.semCusto).sort((a, b) => compararSku(a.sku, b.sku)),
+      semVenda: contados.filter((l) => l.semVenda).sort((a, b) => compararSku(a.sku, b.sku)),
+      desconhecidos: { lista: listaDesconhecidos, distintos: listaDesconhecidos.length, unidades: listaDesconhecidos.reduce((a, d) => a + d.qtd, 0) },
+      listaOnepet: contados.slice().sort((a, b) => compararSku(a.sku, b.sku)).map((l) => ({ sku: l.sku, descricao: l.descricao, qtd: l.qtd })),
+      parcial: sessoes.some((s) => s.status && s.status !== "finalizada")
+    };
+  }
+  function textoSetores(setores) {
+    return [...setores.entries()].map(([setor, qtd]) => `${setor} ${formatarQtd(qtd)}`).join(" · ");
+  }
+  function prioridades(resultado2, { incluirNaoContados = false } = {}) {
+    return incluirNaoContados ? resultado2.comparacao : resultado2.comparacao.filter((l) => l.contado);
+  }
+  function textoResumo(r, { sessoes = 0, fonte = "" } = {}) {
+    const sinal = (n) => n > 0 ? "+" : "";
+    const linhas = [
+      "RESUMO DO BALANÇO — Coleta Bip-a-Bip (Pet's Go)",
+      `Gerado em: ${(/* @__PURE__ */ new Date()).toLocaleString("pt-BR")}`
+    ];
+    if (fonte) linhas.push(`Fonte: ${fonte}`);
+    if (r.parcial) linhas.push("ATENÇÃO: VALORES PARCIAIS — há sessão ainda em andamento.");
+    linhas.push(
+      "",
+      "NÚMEROS PRINCIPAIS",
+      `- Sessões somadas: ${sessoes}`,
+      `- Valor do estoque contado a CUSTO: ${formatarMoeda(r.totais.custo)}`,
+      `- Valor do estoque contado a VENDA: ${formatarMoeda(r.totais.venda)}`,
+      `- Margem potencial: ${formatarMoeda(r.totais.margem)} (${formatarPct(r.totais.margemPct)} sobre a venda)`,
+      `- SKUs contados: ${r.totais.skus} · unidades: ${formatarQtd(r.totais.unidades)}`
+    );
+    if (r.cobertura.skusBase) {
+      linhas.push(`- Cobertura: ${r.cobertura.skusContados} de ${r.cobertura.skusBase} SKUs da base (${formatarPct(r.cobertura.pctSkus)}); ${formatarPct(r.cobertura.pctValor)} do valor de custo da base; faltam ${r.cobertura.faltam}`);
+    } else {
+      linhas.push("- Cobertura: base de produtos não importada neste computador.");
+    }
+    linhas.push(`- EANs desconhecidos: ${r.desconhecidos.distintos} (${formatarQtd(r.desconhecidos.unidades)} unidades, fora do valor)`);
+    linhas.push(`- Itens contados sem custo: ${r.semCusto.length} · sem preço de venda: ${r.semVenda.length}`);
+    linhas.push("");
+    if (r.onepet.disponivel) {
+      const top = prioridades(r).slice(0, 10);
+      linhas.push("MAIORES IMPACTOS (itens contados × Onepet, a custo)");
+      if (!top.length) linhas.push("- Os itens contados batem com o Onepet.");
+      top.forEach((d, i) => {
+        linhas.push(`${i + 1}. SKU ${d.sku} ${d.descricao} — contado ${formatarQtd(d.qtdContada)}, Onepet ${formatarQtd(d.qtdSistema)} (${sinal(d.diffQtd)}${formatarQtd(d.diffQtd)} un., ${formatarMoeda(d.diffValor)}) — ${d.setores}`);
+      });
+    } else {
+      linhas.push("MAIORES IMPACTOS: sem referência de estoque do Onepet neste computador.");
+    }
+    if (r.semCusto.length) {
+      linhas.push("", "ITENS CONTADOS SEM CUSTO (não entram no valor)");
+      r.semCusto.forEach((l) => linhas.push(`- SKU ${l.sku} ${l.descricao} (${formatarQtd(l.qtd)} un.)`));
+    }
+    return linhas.join("\n");
+  }
+
+  // js/src/fontes.js
+  var CHAVE_CONSOLIDACAO = "consolidacaoAtual";
+  async function carregarSessoesDoDispositivo() {
+    const sessoes = (await listarSessoes({})).sort((a, b) => new Date(b.inicio) - new Date(a.inicio));
+    return Promise.all(sessoes.map(async (s) => {
+      const itens = (await obterItensSessao(s.id)).filter((i) => i.qtd !== 0);
+      const desconhecido = (i) => String(i.chave).startsWith("DESCONHECIDO:");
+      return {
+        id: s.id,
+        setor: s.setor,
+        operador: s.operador,
+        inicio: s.inicio,
+        fim: s.fim,
+        status: s.status,
+        dispositivo: s.maquina,
+        itens: itens.filter((i) => !desconhecido(i)).map((i) => ({
+          sku: i.sku,
+          descricao: i.descricao,
+          qtd: i.qtd,
+          valorTotalCusto: (i.custo || 0) * i.qtd,
+          valorTotalVenda: (i.venda || 0) * i.qtd
+        })),
+        desconhecidos: itens.filter(desconhecido).map((i) => ({ ean: i.ean, qtd: i.qtd }))
+      };
+    }));
+  }
+  async function obterConsolidacao() {
+    const c = await getConfig(CHAVE_CONSOLIDACAO, null);
+    if (!c) return null;
+    return { ...c, estoqueManual: c.estoqueManual ? new Map(c.estoqueManual) : null };
+  }
+
+  // js/src/statusBase.js
+  var DIAS_BASE_ANTIGA = 7;
+  async function obterStatusBase() {
+    const total = await contarProdutos();
+    if (total === 0) return { tipo: "sem-base", produtos: 0, em: null };
+    const info = await getConfig("baseImportInfo", null);
+    if (!info) {
+      const produtos2 = new Set((await obterTodosProdutos()).map((p) => p.sku)).size;
+      return { tipo: "sem-data", produtos: produtos2, em: null };
+    }
+    const dias = (Date.now() - new Date(info.em).getTime()) / 864e5;
+    return { tipo: dias > DIAS_BASE_ANTIGA ? "antiga" : "ok", produtos: info.totalSkus, em: info.em, dias: Math.floor(dias) };
+  }
+  var milhar = (n) => Number(n).toLocaleString("pt-BR");
+  var dataCurta = (iso) => formatarDataHora(iso).slice(0, 16);
+  function htmlStatusBase(status, { somenteProblemas = false } = {}) {
+    if (status.tipo === "sem-base") {
+      return '<div class="aviso-base erro">⚠ BASE NÃO IMPORTADA — tudo vai cair como desconhecido.<small>Peça ao gerente para importar a base em Configurações.</small></div>';
+    }
+    if (status.tipo === "antiga") {
+      return `<div class="aviso-base atencao">Base importada em ${dataCurta(status.em)} — ${milhar(status.produtos)} produtos.<small>Ela tem ${status.dias} dias. Vale a pena reimportar do Onepet.</small></div>`;
+    }
+    if (status.tipo === "sem-data") {
+      return `<div class="aviso-base atencao">Base com ${milhar(status.produtos)} produtos, sem data de importação registrada.<small>Reimporte do Onepet em Configurações para registrar a data.</small></div>`;
+    }
+    if (somenteProblemas) return "";
+    return `<div class="aviso-base ok">✓ Base importada em ${dataCurta(status.em)} — ${milhar(status.produtos)} produtos.</div>`;
+  }
+
+  // js/src/ui.js
+  function toast(mensagem, tipo = "") {
+    const container = document.getElementById("toastContainer") || document.body;
+    const el = document.createElement("div");
+    el.className = "toast" + (tipo ? " " + tipo : "");
+    el.textContent = mensagem;
+    container.appendChild(el);
+    requestAnimationFrame(() => el.classList.add("show"));
+    setTimeout(() => {
+      el.classList.remove("show");
+      setTimeout(() => el.remove(), 250);
+    }, 2600);
+  }
+
+  // js/src/dashboard.js
+  var MAX_PRIORIDADE_TELA = 500;
+  var MAX_PRIORIDADE_IMPRESSAO = 50;
+  var $ = (id) => document.getElementById(id);
+  var esc = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  var produtos = [];
+  var sessoesDispositivo = [];
+  var consolidacao = null;
+  var desmarcadas = /* @__PURE__ */ new Set();
+  var resultado = null;
+  var contexto = { sessoes: 0, fonte: "" };
+  montarGateSenha({
+    onLiberado: async () => {
+      $("view-dashboard").classList.remove("hidden");
+      await carregar();
+      $("selectFonte").value = consolidacao ? "consolidado" : "dispositivo";
+      await renderizar();
+    }
+  });
+  async function carregar() {
+    [produtos, sessoesDispositivo, consolidacao] = await Promise.all([
+      obterTodosProdutos(),
+      carregarSessoesDoDispositivo(),
+      obterConsolidacao()
+    ]);
+  }
+  function sessoesSelecionadas() {
+    if ($("selectFonte").value === "consolidado") return consolidacao ? consolidacao.sessoes : [];
+    return sessoesDispositivo.filter((s) => !desmarcadas.has(s.id));
+  }
+  function renderizarFonte() {
+    const dispositivo = $("selectFonte").value === "dispositivo";
+    $("listaSessoes").classList.toggle("hidden", !dispositivo);
+    $("infoConsolidado").classList.toggle("hidden", dispositivo);
+    if (!dispositivo) {
+      $("infoConsolidado").innerHTML = consolidacao ? `${consolidacao.sessoes.length} sessão(ões) importadas em ${formatarDataHora(consolidacao.em)}. Para trocar, selecione os arquivos de novo no <a href="consolidador.html">Consolidador</a>.` : 'Nada importado ainda. Selecione os arquivos .zip no <a href="consolidador.html">Consolidador</a> e volte aqui.';
+      return;
+    }
+    $("listaSessoes").innerHTML = sessoesDispositivo.map((s) => `
+    <label class="opcao">
+      <input type="checkbox" data-sessao="${esc(s.id)}" ${desmarcadas.has(s.id) ? "" : "checked"}>
+      <span><span class="pill ${esc(s.status)}">${esc(s.status)}</span> <b>${esc(s.setor)}</b> — ${esc(s.operador)} · ${formatarDataHora(s.inicio)}</span>
+    </label>`).join("") || '<p style="color:var(--text-dim)">Nenhuma sessão neste computador.</p>';
+    $("listaSessoes").querySelectorAll("[data-sessao]").forEach((el) => {
+      el.addEventListener("change", () => {
+        if (el.checked) desmarcadas.delete(el.dataset.sessao);
+        else desmarcadas.add(el.dataset.sessao);
+        renderizar();
+      });
+    });
+  }
+  var tabela = (id, linhas, colunas, vazio = "Sem dados.") => {
+    $(id).innerHTML = linhas.join("") || `<tr><td colspan="${colunas}" style="color:var(--text-dim)">${vazio}</td></tr>`;
+  };
+  var linhaValor = (l, classe = "") => `<tr class="${classe}"><td>${esc(l.nome)}</td><td>${formatarQtd(l.unidades)}</td><td>${formatarMoeda(l.custo)}</td><td>${formatarMoeda(l.venda)}</td><td>${formatarMoeda(l.margem)}</td></tr>`;
+  var blocoNumeros = (pares) => `<div class="numeros">${pares.map(([rotulo, valor]) => `<div><div class="rotulo">${rotulo}</div><div class="valor">${valor}</div></div>`).join("")}</div>`;
+  async function renderizar() {
+    renderizarFonte();
+    const consolidado = $("selectFonte").value === "consolidado";
+    const sessoes = sessoesSelecionadas();
+    contexto = { sessoes: sessoes.length, fonte: consolidado ? "arquivos .zip importados no Consolidador" : "sessões deste computador" };
+    resultado = analisar({
+      sessoes,
+      produtos,
+      desconhecidos: consolidado ? consolidacao ? consolidacao.desconhecidos : [] : sessoes.flatMap((s) => s.desconhecidos),
+      estoqueManual: consolidado && consolidacao ? consolidacao.estoqueManual : null
+    });
+    const r = resultado;
+    const temAlgo = r.totais.skus > 0 || r.desconhecidos.distintos > 0;
+    $("conteudo").classList.toggle("hidden", !temAlgo);
+    $("vazio").classList.toggle("hidden", temAlgo);
+    $("cabecalhoImpressao").textContent = `Gerado em ${(/* @__PURE__ */ new Date()).toLocaleString("pt-BR")} · ${sessoes.length} sessão(ões) · fonte: ${contexto.fonte}${r.parcial ? " · VALORES PARCIAIS" : ""}`;
+    const status = await obterStatusBase();
+    let avisos = status.tipo === "sem-base" ? '<div class="aviso-base erro">⚠ BASE NÃO IMPORTADA neste computador.<small>Sem a base não há descrição, grupo, cobertura nem referência do Onepet. Importe em Configurações.</small></div>' : htmlStatusBase(status, { somenteProblemas: true });
+    if (r.parcial) avisos += '<div class="aviso-base atencao">Valores PARCIAIS: há sessão ainda em andamento na soma.</div>';
+    $("avisos").innerHTML = avisos;
+    if (!temAlgo) return;
+    $("seloParcial").classList.toggle("hidden", !r.parcial);
+    $("vCusto").textContent = formatarMoeda(r.totais.custo);
+    $("vVenda").textContent = formatarMoeda(r.totais.venda);
+    $("vMargem").textContent = formatarMoeda(r.totais.margem);
+    $("vMargemPct").textContent = formatarPct(r.totais.margemPct);
+    const c = r.cobertura;
+    $("blocoCobertura").innerHTML = c.skusBase ? blocoNumeros([
+      ["SKUs contados", `${formatarQtd(c.skusContados)} de ${formatarQtd(c.skusBase)} (${formatarPct(c.pctSkus)})`],
+      ["SKUs que faltam", formatarQtd(c.faltam)],
+      ["Valor de custo da base já contado", formatarPct(c.pctValor)],
+      ["Falta contar (valor no Onepet)", formatarMoeda(c.valorFalta)]
+    ]) + `<p class="nota">Dos que faltam, ${formatarQtd(c.faltamComEstoque)} têm estoque no Onepet. Valor da base: ${formatarMoeda(c.valorBase)} (estoque negativo conta como zero).${c.skusFora ? ` ${c.skusFora} SKU(s) contados não estão na base deste computador.` : ""}</p>` : '<p class="nota">Base de produtos não importada neste computador.</p>';
+    const o = r.onepet;
+    $("blocoOnepet").innerHTML = o.disponivel ? blocoNumeros([
+      ["Estoque segundo o Onepet", formatarMoeda(o.valorSistema)],
+      ["Estoque contado", formatarMoeda(o.valorContado)],
+      ["Sobras (itens contados)", `+${formatarMoeda(o.sobras)}`],
+      ["Faltas (itens contados)", formatarMoeda(o.faltas)],
+      ["Ainda não contados", formatarMoeda(o.naoContados)],
+      ["Saldo líquido (contado − Onepet)", `${o.saldo > 0 ? "+" : ""}${formatarMoeda(o.saldo)}`]
+    ]) + `<p class="nota">Saldo líquido = sobras + faltas + ainda não contados. Enquanto o balanço não termina, "ainda não contados" é só o que falta passar no leitor.${o.negativos ? ` ${o.negativos} produto(s) estão com estoque negativo no Onepet (${formatarMoeda(o.valorNegativos)}).` : ""}</p>` : '<p class="nota">Sem a coluna Estoque do Onepet neste computador — importe o relatório nativo em Configurações.</p>';
+    const total = { nome: "TOTAL", unidades: r.totais.unidades, custo: r.totais.custo, venda: r.totais.venda, margem: r.totais.margem };
+    tabela("tSetor", r.porSetor.length ? [...r.porSetor.map((l) => linhaValor(l)), linhaValor(total, "linha-total")] : [], 5);
+    tabela("tGrupo", r.porGrupo.map((l) => linhaValor(l)), 5);
+    tabela("tSubGrupo", r.porSubGrupo.map((l) => linhaValor(l)), 5);
+    tabela("tTop", r.top20.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.sku)}</td><td>${esc(l.descricao)}</td><td>${formatarQtd(l.qtd)}</td><td>${formatarMoeda(l.custoUnit)}</td><td>${formatarMoeda(l.custoTotal)}</td></tr>`), 6);
+    renderizarPrioridade();
+    const semPreco = [...new Map([...r.semCusto, ...r.semVenda].map((l) => [l.sku, l])).values()];
+    tabela("tSemPreco", semPreco.map((l) => `<tr><td>${esc(l.sku)}</td><td>${esc(l.descricao)}</td><td>${formatarQtd(l.qtd)}</td><td>${[l.semCusto ? "custo" : "", l.semVenda ? "preço de venda" : ""].filter(Boolean).join(" e ")}</td></tr>`), 4, "Todos os itens contados têm custo e preço de venda.");
+    $("resumoDesconhecidos").textContent = `${r.desconhecidos.distintos} código(s) diferentes, ${formatarQtd(r.desconhecidos.unidades)} unidade(s). Ficam fora do valor.`;
+    tabela("tDesconhecidos", r.desconhecidos.lista.map((d) => `<tr><td>${esc(d.ean)}</td><td>${formatarQtd(d.qtd)}</td></tr>`), 2, "Nenhum desconhecido.");
+    $("textoResumo").value = textoResumo(r, contexto);
+    $("notaLancar").textContent = `${r.listaOnepet.length} SKU(s), quantidade final somando todos os setores.${r.parcial ? " ATENÇÃO: a contagem ainda não terminou — não lance estes números no Onepet." : ""}`;
+    tabela("tLancar", r.listaOnepet.map((l) => `<tr><td>${esc(l.sku)}</td><td><b>${formatarQtd(l.qtd)}</b></td><td>${esc(l.descricao)}</td></tr>`), 3);
+  }
+  function renderizarPrioridade() {
+    if (!resultado.onepet.disponivel) {
+      tabela("tPrioridade", [], 7, "Sem referência de estoque do Onepet neste computador.");
+      $("notaPrioridade").textContent = "";
+      return;
+    }
+    const linhas = prioridades(resultado, { incluirNaoContados: $("checkNaoContados").checked });
+    tabela("tPrioridade", linhas.slice(0, MAX_PRIORIDADE_TELA).map((l, i) => `<tr class="${i >= MAX_PRIORIDADE_IMPRESSAO ? "nao-imprimir" : ""}"><td>${esc(l.sku)}</td><td>${esc(l.descricao)}</td><td>${formatarQtd(l.qtdContada)}</td><td>${formatarQtd(l.qtdSistema)}</td><td>${l.diffQtd > 0 ? "+" : ""}${formatarQtd(l.diffQtd)}</td><td><b>${formatarMoeda(l.diffValor)}</b></td><td>${esc(l.setores)}</td></tr>`), 7, "Os itens contados batem com o Onepet.");
+    $("notaPrioridade").textContent = linhas.length > MAX_PRIORIDADE_IMPRESSAO ? `${linhas.length} itens no total. A impressão/PDF leva os ${MAX_PRIORIDADE_IMPRESSAO} de maior impacto; o CSV leva todos.` : "";
+  }
+  var campo = (v) => {
+    const s = typeof v === "number" ? String(Math.round(v * 1e3) / 1e3).replace(".", ",") : String(v ?? "");
+    return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  var paraCSV = (linhas) => linhas.map((l) => l.map(campo).join(";")).join("\r\n") + "\r\n";
+  var reais = (n) => Math.round(n * 100) / 100;
+  function csvDashboard() {
+    const r = resultado;
+    const l = [
+      ["Dashboard do Estoque", "Pet's Go"],
+      ["Gerado em", (/* @__PURE__ */ new Date()).toLocaleString("pt-BR")],
+      ["Fonte", contexto.fonte],
+      ["Situação", r.parcial ? "PARCIAL (sessão em andamento)" : "Sessões finalizadas"],
+      [],
+      ["TOTAIS"],
+      ["Valor a custo", reais(r.totais.custo)],
+      ["Valor a venda", reais(r.totais.venda)],
+      ["Margem potencial (R$)", reais(r.totais.margem)],
+      ["Margem potencial (%)", reais(r.totais.margemPct)],
+      ["SKUs contados", r.totais.skus],
+      ["Unidades contadas", r.totais.unidades],
+      [],
+      ["COBERTURA"],
+      ["SKUs na base", r.cobertura.skusBase],
+      ["SKUs contados", r.cobertura.skusContados],
+      ["SKUs que faltam", r.cobertura.faltam],
+      ["% dos SKUs", reais(r.cobertura.pctSkus)],
+      ["% do valor de custo da base", reais(r.cobertura.pctValor)]
+    ];
+    if (r.onepet.disponivel) {
+      l.push(
+        [],
+        ["REFERÊNCIA ONEPET (custo)"],
+        ["Segundo o Onepet", reais(r.onepet.valorSistema)],
+        ["Contado", reais(r.onepet.valorContado)],
+        ["Sobras (itens contados)", reais(r.onepet.sobras)],
+        ["Faltas (itens contados)", reais(r.onepet.faltas)],
+        ["Ainda não contados", reais(r.onepet.naoContados)],
+        ["Saldo líquido", reais(r.onepet.saldo)]
+      );
+    }
+    const bloco = (titulo, dados) => {
+      l.push([], [titulo], ["Nome", "Unidades", "A custo", "A venda", "Margem"]);
+      dados.forEach((d) => l.push([d.nome, d.unidades, reais(d.custo), reais(d.venda), reais(d.margem)]));
+    };
+    bloco("POR SETOR", [...r.porSetor, { nome: "TOTAL", unidades: r.totais.unidades, custo: r.totais.custo, venda: r.totais.venda, margem: r.totais.margem }]);
+    bloco("POR GRUPO LINHA", r.porGrupo);
+    bloco("POR SUB GRUPO", r.porSubGrupo);
+    l.push([], ["TOP 20 POR VALOR A CUSTO"], ["SKU", "Descrição", "Qtd", "Custo unit", "A custo"]);
+    r.top20.forEach((d) => l.push([d.sku, d.descricao, d.qtd, reais(d.custoUnit), reais(d.custoTotal)]));
+    l.push([], ["PRIORIDADE DE AJUSTE"], ["SKU", "Descrição", "Contado", "Onepet", "Diferença un", "Diferença R$", "Setor"]);
+    prioridades(r, { incluirNaoContados: $("checkNaoContados").checked }).forEach((d) => l.push([d.sku, d.descricao, d.qtdContada, d.qtdSistema, d.diffQtd, reais(d.diffValor), d.setores]));
+    l.push([], ["CONTADOS SEM CUSTO"], ["SKU", "Descrição", "Qtd"]);
+    r.semCusto.forEach((d) => l.push([d.sku, d.descricao, d.qtd]));
+    l.push([], ["CONTADOS SEM PREÇO DE VENDA"], ["SKU", "Descrição", "Qtd"]);
+    r.semVenda.forEach((d) => l.push([d.sku, d.descricao, d.qtd]));
+    l.push([], ["DESCONHECIDOS (fora do valor)"], ["EAN", "Qtd"]);
+    r.desconhecidos.lista.forEach((d) => l.push([d.ean, d.qtd]));
+    l.push([], ["TODOS OS SKUS CONTADOS"], ["SKU", "Descrição", "Qtd", "A custo", "A venda", "Setor"]);
+    [...r.porSku.values()].sort((a, b) => b.custoTotal - a.custoTotal).forEach((d) => l.push([d.sku, d.descricao, d.qtd, reais(d.custoTotal), reais(d.vendaTotal), textoSetores(d.setores)]));
+    return paraCSV(l);
+  }
+  $("selectFonte").addEventListener("change", () => renderizar());
+  $("checkNaoContados").addEventListener("change", () => renderizarPrioridade());
+  $("btnAtualizar").addEventListener("click", async () => {
+    await carregar();
+    await renderizar();
+    toast("Números atualizados.", "");
+  });
+  $("btnImprimir").addEventListener("click", () => window.print());
+  $("btnExportarCSV").addEventListener("click", () => {
+    if (!resultado || !(resultado.totais.skus || resultado.desconhecidos.distintos)) {
+      toast("Nada para exportar.", "aviso");
+      return;
+    }
+    baixarArquivo(`DASHBOARD_ESTOQUE_${resultado.parcial ? "PARCIAL_" : ""}${carimboArquivo()}.csv`, csvDashboard());
+  });
+  $("btnExportarOnepet").addEventListener("click", () => {
+    if (!resultado || !resultado.listaOnepet.length) {
+      toast("Nada para exportar.", "aviso");
+      return;
+    }
+    const csv = paraCSV([["sku", "quantidade", "descricao"], ...resultado.listaOnepet.map((d) => [d.sku, d.qtd, d.descricao])]);
+    baixarArquivo(`LANCAR_NO_ONEPET_${resultado.parcial ? "PARCIAL_" : ""}${carimboArquivo()}.csv`, csv);
+  });
+  $("btnCopiarResumo").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText($("textoResumo").value);
+      toast("Texto copiado.", "");
+    } catch (e) {
+      $("textoResumo").select();
+      toast("Selecionei o texto — use Ctrl+C.", "aviso");
+    }
+  });
+  $("btnBaixarResumo").addEventListener("click", () => {
+    baixarArquivo(`RESUMO_BALANCO_${carimboArquivo()}.txt`, $("textoResumo").value, "text/plain;charset=utf-8");
+  });
+})();
