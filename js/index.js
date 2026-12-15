@@ -1,30 +1,5 @@
 // Gerado automaticamente a partir de js/src/index.js — não editar direto. Ver js/src/.
 (() => {
-  // js/src/util.js
-  function formatarDataHora(iso) {
-    if (!iso) return "—";
-    const d = new Date(iso);
-    const p = (n) => String(n).padStart(2, "0");
-    return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
-  }
-  var CHAVE_DISPOSITIVO = "bipabip_maquina_id";
-  function nomeDispositivoPadrao() {
-    let existente = null;
-    try {
-      existente = localStorage.getItem(CHAVE_DISPOSITIVO);
-    } catch (e) {
-      existente = null;
-    }
-    if (existente) return existente;
-    const sufixo = Math.random().toString(16).slice(2, 6).toUpperCase();
-    const gerado = `PC-${sufixo}`;
-    try {
-      localStorage.setItem(CHAVE_DISPOSITIVO, gerado);
-    } catch (e) {
-    }
-    return gerado;
-  }
-
   // js/src/db.js
   var DB_NAME = "bipabip_db";
   var DB_VERSION = 2;
@@ -117,6 +92,31 @@
     });
   }
 
+  // js/src/util.js
+  function formatarDataHora(iso) {
+    if (!iso) return "—";
+    const d = new Date(iso);
+    const p = (n) => String(n).padStart(2, "0");
+    return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  }
+  var CHAVE_DISPOSITIVO = "bipabip_maquina_id";
+  function nomeDispositivoPadrao() {
+    let existente = null;
+    try {
+      existente = localStorage.getItem(CHAVE_DISPOSITIVO);
+    } catch (e) {
+      existente = null;
+    }
+    if (existente) return existente;
+    const sufixo = Math.random().toString(16).slice(2, 6).toUpperCase();
+    const gerado = `PC-${sufixo}`;
+    try {
+      localStorage.setItem(CHAVE_DISPOSITIVO, gerado);
+    } catch (e) {
+    }
+    return gerado;
+  }
+
   // js/src/statusBase.js
   var DIAS_BASE_ANTIGA = 7;
   async function obterStatusBase() {
@@ -154,7 +154,7 @@
 
   // js/src/versao.js
   var VERSAO = "2.0.1";
-  var BUILD = "cb12797";
+  var BUILD = "cf3dbf2";
 
   // js/src/swRegistro.js
   var URL_PUBLICADA = "https://maubitar.github.io/coleta-bip-a-bip/";

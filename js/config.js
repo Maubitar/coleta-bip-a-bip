@@ -1,7 +1,7 @@
 // Gerado automaticamente a partir de js/src/config.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "cb12797";
+  var BUILD = "cf3dbf2";
 
   // js/src/swRegistro.js
   var URL_PUBLICADA = "https://maubitar.github.io/coleta-bip-a-bip/";
@@ -21,7 +21,7 @@
       if (registro) await registro.update();
       if (window.caches) {
         const nomes = await caches.keys();
-        if (navigator.onLine) await Promise.all(nomes.filter((n) => n.startsWith("bipabip-")).map((n) => caches.delete(n)));
+        if (navigator.onLine) await Promise.all(nomes.filter((n2) => n2.startsWith("bipabip-")).map((n2) => caches.delete(n2)));
       }
     } catch (e) {
     }
@@ -90,58 +90,210 @@
     });
   });
 
-  // js/src/util.js
-  function carimboArquivo(data = /* @__PURE__ */ new Date()) {
-    const p = (n) => String(n).padStart(2, "0");
-    return data.getFullYear().toString() + p(data.getMonth() + 1) + p(data.getDate()) + "_" + p(data.getHours()) + p(data.getMinutes()) + p(data.getSeconds());
-  }
-  function formatarDataHora(iso) {
-    if (!iso) return "—";
-    const d = new Date(iso);
-    const p = (n) => String(n).padStart(2, "0");
-    return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
-  }
-  var CHAVE_DISPOSITIVO = "bipabip_maquina_id";
-  function nomeDispositivoPadrao() {
-    let existente = null;
-    try {
-      existente = localStorage.getItem(CHAVE_DISPOSITIVO);
-    } catch (e) {
-      existente = null;
+  // js/src/leitura.js
+  var INVISIVEIS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00AD\u200B-\u200F\u2028-\u202E\u2060-\u2064\uFEFF]/g;
+  var CP850 = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜø£Ø×ƒáíóúñÑªº¿®¬½¼¡«»░▒▓│┤ÁÂÀ©╣║╗╝¢¥┐└┴┬├─┼ãÃ╚╔╩╦╠═╬¤ðÐÊËÈıÍÎÏ┘┌█▄¦Ì▀ÓßÔÒõÕµþÞÚÛÙýÝ¯´­±‗¾¶§÷¸°¨·¹³²■ ";
+  function pareceDOS(b) {
+    let dos = 0;
+    let windows = 0;
+    for (const c of b) {
+      if (c === 128 || c === 130 || c === 135 || c === 136 || c === 144 || c >= 160 && c <= 163 || c === 198) dos++;
+      else if (c === 225 || c === 227 || c === 231 || c === 233 || c === 234 || c === 237 || c === 243 || c === 244 || c === 245 || c === 250) windows++;
     }
-    if (existente) return existente;
-    const sufixo = Math.random().toString(16).slice(2, 6).toUpperCase();
-    const gerado = `PC-${sufixo}`;
-    try {
-      localStorage.setItem(CHAVE_DISPOSITIVO, gerado);
-    } catch (e) {
+    return dos >= 3 && dos > windows * 3;
+  }
+  function decodificar(dados) {
+    const b = dados instanceof Uint8Array ? dados : new Uint8Array(dados);
+    const avisos = [];
+    let texto;
+    let codificacao;
+    if (b[0] === 239 && b[1] === 187 && b[2] === 191) {
+      codificacao = "UTF-8 (com BOM)";
+      texto = new TextDecoder("utf-8").decode(b.subarray(3));
+    } else if (b[0] === 255 && b[1] === 254 || b[0] === 254 && b[1] === 255) {
+      codificacao = "UTF-16";
+      texto = new TextDecoder(b[0] === 255 ? "utf-16le" : "utf-16be").decode(b.subarray(2));
+    } else {
+      const utf8 = new TextDecoder("utf-8").decode(b);
+      const ruins = (utf8.match(/\uFFFD/g) || []).length;
+      const bons = (utf8.match(/[^\u0000-\u007F\uFFFD]/g) || []).length;
+      if (ruins === 0 || bons > ruins) {
+        codificacao = "UTF-8";
+        texto = utf8;
+      } else if (pareceDOS(b)) {
+        codificacao = "DOS (CP850)";
+        texto = Array.from(b, (c) => c < 128 ? String.fromCharCode(c) : CP850[c - 128]).join("");
+      } else {
+        codificacao = "Windows-1252 (ANSI)";
+        texto = new TextDecoder("windows-1252").decode(b);
+      }
     }
-    return gerado;
+    if (/[\uFFFD\u0080-\u009F]/.test(texto)) avisos.push("O arquivo tem caracteres inválidos — algum nome pode aparecer quebrado.");
+    else if (/Ã[\u0080-¿]|Â[\u00A0-¿]|ï¿½/.test(texto)) avisos.push("O arquivo parece ter acentos já quebrados (foi salvo com a codificação errada). Vale reexportar do Onepet.");
+    return { texto, codificacao, avisos };
   }
-  function baixarArquivo(nome, conteudo, tipo = "text/csv;charset=utf-8") {
-    const blob = new Blob(["\uFEFF" + conteudo], { type: tipo });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = nome;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 1e4);
+  function chaveTexto(valor) {
+    return String(valor ?? "").replace(INVISIVEIS, "").normalize("NFD").replace(/[\u0300-\u036F]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
   }
-  function parseNumeroBR(valor) {
-    if (valor === null || valor === void 0) return 0;
-    let s = String(valor).trim();
-    if (s === "") return 0;
-    s = s.replace(/[^\d,.-]/g, "");
-    if (s.includes(",") && s.includes(".")) {
-      s = s.replace(/\./g, "").replace(",", ".");
-    } else if (s.includes(",")) {
-      s = s.replace(",", ".");
+  var limparTexto = (valor) => String(valor ?? "").replace(INVISIVEIS, "").trim();
+  function limparCodigo(valor) {
+    let s = String(valor ?? "").replace(INVISIVEIS, "").replace(/\s+/g, "");
+    s = s.replace(/^=(?=")/, "");
+    s = s.replace(/["“”]/g, "").replace(/^['’‘`´]+/, "");
+    return s.toUpperCase();
+  }
+  var ehNotacaoCientifica = (codigo) => /^\d+([.,]\d+)?E\+?\d+$/i.test(String(codigo).trim());
+  function lerPreco(valor) {
+    const s = String(valor ?? "").replace(INVISIVEIS, "").replace(/\s+/g, "").replace(/^R\$/i, "");
+    if (s === "") return { valor: null, ilegivel: false };
+    if (!/^[\d.,]+$/.test(s)) return { valor: null, ilegivel: true };
+    const virgula = s.lastIndexOf(",");
+    const ponto = s.lastIndexOf(".");
+    let n2;
+    if (virgula >= 0 && ponto >= 0) {
+      n2 = virgula > ponto ? s.replace(/\./g, "").replace(",", ".") : s.replace(/,/g, "");
+    } else if (virgula >= 0) {
+      n2 = s.indexOf(",") === virgula ? s.replace(",", ".") : s.replace(/,/g, "");
+    } else {
+      n2 = /^[1-9]\d{0,2}(\.\d{3})+$/.test(s) ? s.replace(/\./g, "") : s;
     }
-    const n = parseFloat(s);
-    return Number.isFinite(n) ? n : 0;
+    const numero = Number(n2);
+    return Number.isFinite(numero) ? { valor: numero, ilegivel: false } : { valor: null, ilegivel: true };
   }
+  function lerQuantidade(valor) {
+    const s = String(valor ?? "").replace(INVISIVEIS, "").replace(/\s+/g, "");
+    if (s === "") return { valor: null, ilegivel: false };
+    if (!/^-?[\d.,]+$/.test(s)) return { valor: null, ilegivel: true };
+    let n2 = s;
+    if (s.includes(",")) n2 = s.replace(/\./g, "").replace(",", ".");
+    else if ((s.match(/\./g) || []).length > 1) n2 = s.replace(/\./g, "");
+    const numero = Number(n2);
+    return Number.isFinite(numero) ? { valor: numero, ilegivel: false } : { valor: null, ilegivel: true };
+  }
+  function separarCampos(linha, sep, aspaFinalLiteral = false) {
+    const campos = [];
+    const n2 = linha.length;
+    let i = 0;
+    for (; ; ) {
+      let valor = "";
+      let j = i;
+      while (linha[j] === " ") j++;
+      if (linha[j] === '"') {
+        i = j + 1;
+        let fechou = false;
+        while (i < n2) {
+          const c = linha[i];
+          if (c === '"') {
+            if (linha[i + 1] === '"') {
+              if (aspaFinalLiteral && (i + 2 >= n2 || linha[i + 2] === sep)) {
+                valor += '"';
+                i += 2;
+                fechou = true;
+                break;
+              }
+              valor += '"';
+              i += 2;
+              continue;
+            }
+            let k = i + 1;
+            while (linha[k] === " ") k++;
+            if (k >= n2 || linha[k] === sep) {
+              fechou = true;
+              i = k;
+              break;
+            }
+            valor += '"';
+            i++;
+            continue;
+          }
+          valor += c;
+          i++;
+        }
+        if (!fechou) return { campos, aberto: true };
+      } else {
+        while (i < n2 && linha[i] !== sep) valor += linha[i++];
+      }
+      campos.push(valor);
+      if (i >= n2) return { campos, aberto: false };
+      i++;
+    }
+  }
+  function detectarSeparador(linha) {
+    let dentro = false;
+    const total = { ",": 0, ";": 0, "	": 0 };
+    for (const c of linha) {
+      if (c === '"') dentro = !dentro;
+      else if (!dentro && c in total) total[c]++;
+    }
+    return Object.entries(total).sort((a, b) => b[1] - a[1])[0][0];
+  }
+  var CABECALHOS_CONHECIDOS = ["cod", "codigo de barras", "sku", "ean", "sessao_id"];
+  function lerTabela(texto) {
+    const linhas = String(texto).split(/\r\n|\n|\r/);
+    if (linhas[linhas.length - 1] === "") linhas.pop();
+    const vazia = (l) => l.replace(INVISIVEIS, "").replace(/[;,\t\s"]/g, "") === "";
+    let inicio = linhas.findIndex((l) => !vazia(l));
+    if (inicio < 0) return { cabecalho: [], chaves: [], linhas: [], puladas: [], vazias: 0, titulos: 0, separador: ",", totalLinhas: 0 };
+    for (let i = inicio; i < Math.min(linhas.length, inicio + 10); i++) {
+      const campos = separarCampos(linhas[i], detectarSeparador(linhas[i])).campos.map((c) => chaveTexto(c).replace(/[.:]$/, ""));
+      if (campos.some((c) => CABECALHOS_CONHECIDOS.includes(c))) {
+        inicio = i;
+        break;
+      }
+    }
+    const titulos = linhas.slice(0, inicio).filter((l) => !vazia(l)).length;
+    const separador = detectarSeparador(linhas[inicio]);
+    const cabecalho = separarCampos(linhas[inicio], separador).campos.map(limparTexto);
+    const chaves = cabecalho.map((c) => chaveTexto(c).replace(/[.:]$/, ""));
+    const colunas = chaves.length;
+    const serve = (r) => !r.aberto && (r.campos.length === colunas || r.campos.length > colunas && r.campos.slice(colunas).every((c) => c.trim() === ""));
+    const boas = [];
+    const puladas = [];
+    let vazias = 0;
+    let total = 0;
+    for (let i = inicio + 1; i < linhas.length; i++) {
+      const linha = linhas[i];
+      if (vazia(linha)) {
+        vazias++;
+        continue;
+      }
+      const numero = i + 1;
+      total++;
+      let r = separarCampos(linha, separador);
+      if (!serve(r)) {
+        const outra = separarCampos(linha, separador, true);
+        if (serve(outra)) r = outra;
+      }
+      if (r.aberto) {
+        let junto = linha;
+        for (let k = 1; k <= 5 && i + k < linhas.length; k++) {
+          if (serve(separarCampos(linhas[i + k], separador))) break;
+          junto += "\n" + linhas[i + k];
+          const tentativa = separarCampos(junto, separador);
+          if (serve(tentativa)) {
+            r = tentativa;
+            i += k;
+            break;
+          }
+        }
+      }
+      if (!serve(r)) {
+        puladas.push({
+          linha: numero,
+          motivo: r.aberto ? "aspas abertas e não fechadas" : r.campos.length > colunas ? "colunas a mais que o cabeçalho" : "colunas a menos que o cabeçalho",
+          trecho: linha.slice(0, 80)
+        });
+        continue;
+      }
+      const v = {};
+      chaves.forEach((chave, idx) => {
+        if (!(chave in v)) v[chave] = r.campos[idx] ?? "";
+      });
+      boas.push({ linha: numero, v });
+    }
+    return { cabecalho, chaves, linhas: boas, puladas, vazias, titulos, separador, totalLinhas: total };
+  }
+  var nomeSeparador = (s) => ({ ",": "vírgula", ";": "ponto e vírgula", "	": "tabulação" })[s] || s;
 
   // js/src/db.js
   var DB_NAME = "bipabip_db";
@@ -221,24 +373,27 @@
       t.objectStore("config").put({ key: chave, value: valor });
     });
   }
-  async function importarProdutos(lista) {
+  async function importarProdutos(lista2) {
     const db = await abrirDB();
     return tx(db, ["produtos"], "readwrite", async (t) => {
       const store = t.objectStore("produtos");
       await reqProm(store.clear());
-      for (const p of lista) {
+      for (const p of lista2) {
         store.put({
           ean: String(p.ean).trim(),
           sku: String(p.sku).trim(),
           descricao: p.descricao ? String(p.descricao).trim() : "",
-          custo: parseNumeroBR(p.custo),
-          venda: parseNumeroBR(p.venda),
-          estoque: parseNumeroBR(p.estoque),
+          custo: p.custo ?? null,
+          // null = sem custo cadastrado (nunca vira zero em silêncio)
+          venda: p.venda ?? null,
+          estoque: p.estoque ?? 0,
           grupoLinha: p.grupoLinha ? String(p.grupoLinha).trim() : "",
-          subGrupo: p.subGrupo ? String(p.subGrupo).trim() : ""
+          subGrupo: p.subGrupo ? String(p.subGrupo).trim() : "",
+          codigoRepetido: !!p.codigoRepetido,
+          eanRepetido: !!p.eanRepetido
         });
       }
-      return lista.length;
+      return lista2.length;
     });
   }
   async function contarProdutos() {
@@ -267,85 +422,50 @@
     });
   }
 
-  // js/src/csv.js
-  function parseCSV(texto) {
-    if (texto.charCodeAt(0) === 65279) texto = texto.slice(1);
-    const linhas = [];
-    let linhaAtual = [];
-    let campoAtual = "";
-    let dentroAspas = false;
-    let i = 0;
-    const n = texto.length;
-    function fimCampo() {
-      linhaAtual.push(campoAtual);
-      campoAtual = "";
-    }
-    function fimLinha() {
-      fimCampo();
-      linhas.push(linhaAtual);
-      linhaAtual = [];
-    }
-    while (i < n) {
-      const c = texto[i];
-      if (dentroAspas) {
-        if (c === '"') {
-          if (texto[i + 1] === '"') {
-            campoAtual += '"';
-            i += 2;
-            continue;
-          }
-          dentroAspas = false;
-          i++;
-          continue;
-        }
-        campoAtual += c;
-        i++;
-        continue;
-      }
-      if (c === '"') {
-        dentroAspas = true;
-        i++;
-        continue;
-      }
-      if (c === ",") {
-        fimCampo();
-        i++;
-        continue;
-      }
-      if (c === "\r") {
-        i++;
-        continue;
-      }
-      if (c === "\n") {
-        fimLinha();
-        i++;
-        continue;
-      }
-      campoAtual += c;
-      i++;
-    }
-    if (campoAtual.length > 0 || linhaAtual.length > 0) fimLinha();
-    const linhasNaoVazias = linhas.filter((l) => !(l.length === 1 && l[0] === ""));
-    if (linhasNaoVazias.length === 0) return [];
-    const cabecalho = linhasNaoVazias[0].map((h) => h.trim());
-    const registros = [];
-    for (let li = 1; li < linhasNaoVazias.length; li++) {
-      const l = linhasNaoVazias[li];
-      const obj = {};
-      cabecalho.forEach((h, idx) => {
-        obj[h] = l[idx] !== void 0 ? l[idx] : "";
-      });
-      registros.push(obj);
-    }
-    return registros;
+  // js/src/util.js
+  function carimboArquivo(data = /* @__PURE__ */ new Date()) {
+    const p = (n2) => String(n2).padStart(2, "0");
+    return data.getFullYear().toString() + p(data.getMonth() + 1) + p(data.getDate()) + "_" + p(data.getHours()) + p(data.getMinutes()) + p(data.getSeconds());
   }
-  function lerArquivoComoTexto(file) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result);
-      reader.onerror = () => reject(reader.error);
-      reader.readAsText(file, "utf-8");
-    });
+  function formatarDataHora(iso) {
+    if (!iso) return "—";
+    const d = new Date(iso);
+    const p = (n2) => String(n2).padStart(2, "0");
+    return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  }
+  var CHAVE_DISPOSITIVO = "bipabip_maquina_id";
+  function nomeDispositivoPadrao() {
+    let existente = null;
+    try {
+      existente = localStorage.getItem(CHAVE_DISPOSITIVO);
+    } catch (e) {
+      existente = null;
+    }
+    if (existente) return existente;
+    const sufixo = Math.random().toString(16).slice(2, 6).toUpperCase();
+    const gerado = `PC-${sufixo}`;
+    try {
+      localStorage.setItem(CHAVE_DISPOSITIVO, gerado);
+    } catch (e) {
+    }
+    return gerado;
+  }
+  function baixarArquivo(nome, conteudo, tipo = "text/csv;charset=utf-8") {
+    const blob = new Blob(["\uFEFF" + conteudo], { type: tipo });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = nome;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1e4);
+  }
+  function escapar(texto) {
+    return String(texto ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  function formatarMoeda(valor) {
+    return (Number(valor) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   }
 
   // js/src/ui.js
@@ -383,22 +503,6 @@
         if (ev.target === overlay) fechar(null);
       });
       if (onAbrir) onAbrir(overlay, fechar);
-    });
-  }
-  function confirmar(mensagem) {
-    return new Promise((resolve) => {
-      abrirModal(`
-      <h3>${mensagem}</h3>
-      <div class="row" style="margin-top:1em">
-        <button data-acao="nao" class="ghost">Cancelar</button>
-        <button data-acao="sim" class="danger">Confirmar</button>
-      </div>
-    `, {
-        onAbrir(overlay, fechar) {
-          overlay.querySelector('[data-acao="sim"]').addEventListener("click", () => fechar(true));
-          overlay.querySelector('[data-acao="nao"]').addEventListener("click", () => fechar(false));
-        }
-      }).then(resolve);
     });
   }
 
@@ -442,114 +546,163 @@
   }
 
   // js/src/baseProdutos.js
-  var COLUNAS_ONEPET = ["Cód", "Código de barras", "Nome", "Preço Tabela", "Custo", "Estoque", "Status"];
-  function detectarFormatoBase(linhas) {
-    if (!linhas || linhas.length === 0) return "desconhecido";
-    const colunas = Object.keys(linhas[0]);
-    if (COLUNAS_ONEPET.every((c) => colunas.includes(c))) return "onepet";
-    if (["ean", "sku"].every((c) => colunas.includes(c))) return "simples";
+  var OBRIGATORIAS_ONEPET = [["cod", "Cód"], ["codigo de barras", "Código de barras"], ["nome", "Nome"], ["preco tabela", "Preço Tabela"], ["custo", "Custo"]];
+  var COLUNAS_EAN_ONEPET = ["codigo de barras", "codigo de barras 2", "codigo de barras 3", "codigo de barras 4"];
+  function detectarFormatoBase(chaves) {
+    if (OBRIGATORIAS_ONEPET.every(([c]) => chaves.includes(c))) return "onepet";
+    if (chaves.includes("ean") && chaves.includes("sku")) return "simples";
     return "desconhecido";
   }
-  function montarBase(registros) {
+  function lerRegistro(linha, v, formato, ctx) {
+    const onepet = formato === "onepet";
+    const nome = limparTexto(onepet ? v["nome"] : v["descricao"]);
+    const sku = limparCodigo(onepet ? v["cod"] : v["sku"]);
+    const eans = (onepet ? COLUNAS_EAN_ONEPET : ["ean"]).map((c) => limparCodigo(v[c])).filter(Boolean);
+    if (!sku) {
+      ctx.puladas.push({ linha, motivo: onepet ? "sem código interno (Cód)" : "sem SKU", trecho: nome });
+      return null;
+    }
+    const cientifico = [sku, ...eans].find(ehNotacaoCientifica);
+    if (cientifico) {
+      ctx.notacaoCientifica.push({ linha, sku, nome, codigo: cientifico });
+      ctx.puladas.push({ linha, motivo: "código em notação científica (arquivo passou pelo Excel)", trecho: `${nome} — ${cientifico}` });
+      return null;
+    }
+    if (!onepet && !eans.length) {
+      ctx.puladas.push({ linha, motivo: "sem EAN", trecho: nome });
+      return null;
+    }
+    const unicos = [...new Set(eans)];
+    if (unicos.length < eans.length) ctx.mesmoEanNaLinha.push({ linha, sku, nome });
+    const preco2 = (coluna, rotulo) => {
+      const r = lerPreco(v[coluna]);
+      if (r.ilegivel) ctx.ilegiveis.push({ linha, sku, nome, coluna: rotulo, texto: v[coluna] });
+      return r.valor;
+    };
+    const est = lerQuantidade(onepet ? v["estoque"] : "");
+    if (est.ilegivel) ctx.ilegiveis.push({ linha, sku, nome, coluna: "Estoque", texto: v["estoque"] });
+    if (est.valor < 0) ctx.negativos.push({ sku, nome, estoque: est.valor });
+    return {
+      linha,
+      sku,
+      descricao: nome,
+      custo: preco2("custo", "Custo"),
+      venda: preco2(onepet ? "preco tabela" : "venda", onepet ? "Preço Tabela" : "Venda"),
+      estoque: est.valor ?? 0,
+      grupoLinha: limparTexto(v["grupo linha"]),
+      subGrupo: limparTexto(v["sub grupo"]),
+      eans: unicos
+    };
+  }
+  function montarBase(registros, formato) {
     const porSku = /* @__PURE__ */ new Map();
+    const skusRepetidos = [];
+    const linhasExtras = [];
+    const donos = /* @__PURE__ */ new Map();
     registros.forEach((r) => {
-      const atual = porSku.get(r.sku);
-      if (atual) atual.eans.push(...r.eans);
-      else porSku.set(r.sku, { ...r, eans: [...r.eans] });
+      if (!porSku.has(r.sku)) porSku.set(r.sku, r);
+      else (formato === "onepet" ? skusRepetidos : linhasExtras).push({ linha: r.linha, sku: r.sku, nome: r.descricao });
+      r.eans.forEach((ean) => {
+        const lista3 = donos.get(ean) || [];
+        if (!lista3.includes(r.sku)) lista3.push(r.sku);
+        donos.set(ean, lista3);
+      });
     });
-    const donoDoEan = /* @__PURE__ */ new Map();
-    const repetidos = /* @__PURE__ */ new Set();
-    porSku.forEach((r, sku) => r.eans.forEach((ean) => {
-      if (donoDoEan.has(ean) && donoDoEan.get(ean) !== sku) repetidos.add(ean);
-      donoDoEan.set(ean, sku);
-    }));
+    const eansRepetidos = [];
+    const marcados = /* @__PURE__ */ new Set();
+    donos.forEach((skus, ean) => {
+      if (skus.length < 2) return;
+      skus.forEach((s) => marcados.add(s));
+      eansRepetidos.push({ ean, produtos: skus.map((s) => ({ sku: s, nome: porSku.get(s).descricao })) });
+    });
+    const dados = (r) => ({
+      sku: r.sku,
+      descricao: r.descricao,
+      custo: r.custo,
+      venda: r.venda,
+      estoque: r.estoque,
+      grupoLinha: r.grupoLinha,
+      subGrupo: r.subGrupo,
+      codigoRepetido: marcados.has(r.sku)
+    });
     const produtos = [];
-    const skusComEan = /* @__PURE__ */ new Set();
-    donoDoEan.forEach((sku, ean) => {
-      const { eans, ...dados } = porSku.get(sku);
-      produtos.push({ ean, ...dados });
-      skusComEan.add(sku);
+    const comCodigo = /* @__PURE__ */ new Set();
+    donos.forEach((skus, ean) => {
+      produtos.push({ ean, ...dados(porSku.get(skus[0])), eanRepetido: skus.length > 1 });
+      comCodigo.add(skus[0]);
     });
     let semCodigo = 0;
     porSku.forEach((r, sku) => {
-      if (skusComEan.has(sku)) return;
+      if (comCodigo.has(sku)) return;
       semCodigo++;
-      const { eans, ...dados } = r;
-      produtos.push({ ean: `SEM-EAN:${sku}`, ...dados });
+      produtos.push({ ean: `SEM-EAN:${sku}`, ...dados(r), eanRepetido: false });
     });
-    const lista = [...porSku.values()];
-    const semCusto = lista.filter((r) => !(r.custo > 0)).length;
-    const semVenda = lista.filter((r) => !(r.venda > 0)).length;
+    const lista2 = [...porSku.values()];
+    const semCusto = lista2.filter((r) => !(r.custo > 0)).length;
+    const semVenda = lista2.filter((r) => !(r.venda > 0)).length;
     return {
       produtos,
+      skusRepetidos,
+      linhasExtras,
       resumo: {
         totalSkus: porSku.size,
         comCusto: porSku.size - semCusto,
         comVenda: porSku.size - semVenda,
         semCusto,
         semVenda,
-        totalEans: donoDoEan.size,
-        eansAlternativos: donoDoEan.size - skusComEan.size,
+        totalEans: donos.size,
+        eansAlternativos: donos.size - comCodigo.size,
         semCodigo,
-        eansRepetidos: [...repetidos]
+        eansRepetidos,
+        amostra: lista2.slice(0, 5).map((r) => ({ sku: r.sku, ean: r.eans[0] || "", nome: r.descricao, custo: r.custo, venda: r.venda }))
       }
     };
   }
-  function normalizarOnepet(linhas) {
-    const registros = [];
-    let ignoradosInativos = 0;
-    let ignoradosSemSku = 0;
-    for (const l of linhas) {
-      const status = (l["Status"] || "").trim();
-      if (status && status.toLowerCase() !== "ativo") {
-        ignoradosInativos++;
-        continue;
-      }
-      const sku = String(l["Cód"] || "").trim();
-      if (!sku) {
-        ignoradosSemSku++;
-        continue;
-      }
-      registros.push({
-        sku,
-        descricao: (l["Nome"] || "").trim(),
-        custo: parseNumeroBR(l["Custo"]),
-        venda: parseNumeroBR(l["Preço Tabela"]),
-        estoque: parseNumeroBR(l["Estoque"]),
-        grupoLinha: (l["Grupo linha"] || "").trim(),
-        subGrupo: (l["Sub grupo"] || "").trim(),
-        eans: [l["Código de barras"], l["Código de barras 2"], l["Código de barras 3"], l["Código de barras 4"]].map((e) => (e || "").trim()).filter(Boolean)
-      });
+  function normalizarBaseProdutos(tabela) {
+    const formato = detectarFormatoBase(tabela.chaves);
+    if (formato === "desconhecido") {
+      return {
+        formato,
+        esperadas: OBRIGATORIAS_ONEPET.map(([, rotulo]) => rotulo),
+        encontradas: tabela.cabecalho,
+        faltando: OBRIGATORIAS_ONEPET.filter(([c]) => !tabela.chaves.includes(c)).map(([, rotulo]) => rotulo),
+        produtos: [],
+        resumo: null
+      };
     }
-    return { ...montarBase(registros), ignoradosInativos, ignoradosSemSku };
-  }
-  function normalizarSimples(linhas) {
+    const ctx = { puladas: [...tabela.puladas], notacaoCientifica: [], ilegiveis: [], negativos: [], mesmoEanNaLinha: [] };
     const registros = [];
-    let ignoradosSemSku = 0;
-    for (const l of linhas) {
-      if (!l.ean || !l.sku) {
-        ignoradosSemSku++;
+    let inativos = 0;
+    for (const { linha, v } of tabela.linhas) {
+      const status = formato === "onepet" ? limparTexto(v["status"]).toLowerCase() : "";
+      if (status && status !== "ativo") {
+        inativos++;
         continue;
       }
-      registros.push({
-        sku: String(l.sku).trim(),
-        descricao: l.descricao || "",
-        custo: parseNumeroBR(l.custo),
-        venda: parseNumeroBR(l.venda),
-        estoque: 0,
-        grupoLinha: "",
-        subGrupo: "",
-        eans: [String(l.ean).trim()]
-      });
+      const r = lerRegistro(linha, v, formato, ctx);
+      if (r) registros.push(r);
     }
-    return { ...montarBase(registros), ignoradosInativos: 0, ignoradosSemSku };
-  }
-  function normalizarBaseProdutos(linhas) {
-    const formato = detectarFormatoBase(linhas);
-    const totalLinhasOriginais = linhas.length;
-    if (formato === "onepet") return { formato, totalLinhasOriginais, ...normalizarOnepet(linhas) };
-    if (formato === "simples") return { formato, totalLinhasOriginais, ...normalizarSimples(linhas) };
-    return { formato: "desconhecido", totalLinhasOriginais, produtos: [], resumo: null, ignoradosInativos: 0, ignoradosSemSku: 0 };
+    const base = montarBase(registros, formato);
+    const colunasAusentes = formato === "onepet" ? [["estoque", "Estoque"], ["status", "Status"]].filter(([c]) => !tabela.chaves.includes(c)).map(([, r]) => r) : [];
+    return {
+      formato,
+      produtos: base.produtos,
+      resumo: {
+        ...base.resumo,
+        // Conferência: linhasNoArquivo = totalSkus + inativos + puladas + skusRepetidos + linhasExtras
+        linhasNoArquivo: tabela.totalLinhas,
+        linhasVazias: tabela.vazias,
+        inativosIgnorados: inativos,
+        puladas: ctx.puladas.sort((a, b) => a.linha - b.linha),
+        skusRepetidos: base.skusRepetidos,
+        linhasExtras: base.linhasExtras.length,
+        notacaoCientifica: ctx.notacaoCientifica,
+        ilegiveis: ctx.ilegiveis,
+        negativos: ctx.negativos,
+        mesmoEanNaLinha: ctx.mesmoEanNaLinha.length,
+        colunasAusentes
+      }
+    };
   }
 
   // js/src/statusBase.js
@@ -565,7 +718,7 @@
     const dias = (Date.now() - new Date(info.em).getTime()) / 864e5;
     return { tipo: dias > DIAS_BASE_ANTIGA ? "antiga" : "ok", produtos: info.totalSkus, em: info.em, dias: Math.floor(dias) };
   }
-  var milhar = (n) => Number(n).toLocaleString("pt-BR");
+  var milhar = (n2) => Number(n2).toLocaleString("pt-BR");
   var dataCurta = (iso) => formatarDataHora(iso).slice(0, 16);
   function htmlStatusBase(status, { somenteProblemas = false } = {}) {
     if (status.tipo === "sem-base") {
@@ -659,30 +812,60 @@
 
   // js/src/config.js
   var CHAVE_DISPOSITIVO_LS = "bipabip_maquina_id";
+  var n = (v) => Number(v || 0).toLocaleString("pt-BR");
+  var preco = (v, falta) => v > 0 ? formatarMoeda(v) : falta;
+  function tabelaAmostra(amostra) {
+    if (!amostra || !amostra.length) return "";
+    return '<h3>Cinco linhas lidas — confira se batem com o Onepet</h3><div class="tabela-scroll"><table><thead><tr><th>SKU</th><th>Código de barras</th><th>Nome</th><th class="num">Custo</th><th class="num">Venda</th></tr></thead><tbody>' + amostra.map((a) => `<tr><td>${escapar(a.sku)}</td><td>${escapar(a.ean)}</td><td>${escapar(a.nome)}</td><td class="num">${preco(a.custo, "sem custo")}</td><td class="num">${preco(a.venda, "sem venda")}</td></tr>`).join("") + "</tbody></table></div>";
+  }
+  var lista = (titulo, itens, linha) => itens && itens.length ? `<details><summary>${titulo} (${n(itens.length)})</summary><ul class="lista-detalhe">${itens.map((i) => `<li>${linha(i)}</li>`).join("")}</ul></details>` : "";
+  function avisosImportacao(r) {
+    let html = "";
+    if (r.notacaoCientifica && r.notacaoCientifica.length) {
+      html += `<div class="aviso-base erro">${n(r.notacaoCientifica.length)} produto(s) RECUSADO(S): o código está em notação científica (ex.: 7,89E+12).<small>Isso acontece quando o arquivo é aberto e salvo no Excel — os últimos dígitos se perdem. Exporte de novo do Onepet e importe o arquivo sem abrir no Excel.</small></div>`;
+    }
+    const outros = [...r.avisos || []];
+    if (r.colunasAusentes && r.colunasAusentes.length) outros.push(`O arquivo não tem a(s) coluna(s) ${r.colunasAusentes.join(" e ")}.`);
+    const outrasPuladas = (r.puladas || []).length - (r.notacaoCientifica || []).length;
+    if (outrasPuladas > 0) outros.push(`${n(outrasPuladas)} linha(s) não puderam ser lidas — veja os motivos abaixo.`);
+    if (r.ilegiveis && r.ilegiveis.length) outros.push(`${n(r.ilegiveis.length)} valor(es) ilegível(is) ficaram em branco ("sem custo"/"sem venda").`);
+    if (outros.length) html += `<div class="aviso-base atencao">${outros.map(escapar).join("<br>")}</div>`;
+    return html;
+  }
+  function conferencia(r) {
+    if (r.linhasNoArquivo === void 0) return "";
+    const partes = [[r.totalSkus, "produtos importados"]];
+    if (r.inativosIgnorados) partes.push([r.inativosIgnorados, "inativos"]);
+    if (r.puladas.length) partes.push([r.puladas.length, "linhas não lidas"]);
+    if (r.skusRepetidos.length) partes.push([r.skusRepetidos.length, "linhas de SKU repetido"]);
+    if (r.linhasExtras) partes.push([r.linhasExtras, "linhas com outro código do mesmo SKU"]);
+    const soma = partes.reduce((a, [v]) => a + v, 0);
+    const fecha = soma === r.linhasNoArquivo;
+    return `<div class="aviso-base ${fecha ? "ok" : "erro"}">Linhas de produto no arquivo: ${n(r.linhasNoArquivo)} = ${partes.map(([v, t]) => `${n(v)} ${t}`).join(" + ")}${fecha ? "" : ` <small>A soma dá ${n(soma)} — há diferença sem explicação.</small>`}${r.linhasVazias ? `<small>${n(r.linhasVazias)} linha(s) em branco ignorada(s).</small>` : ""}</div>`;
+  }
+  function detalhesImportacao(r) {
+    return lista("Linhas não lidas", r.puladas, (p) => `Linha ${p.linha}: ${escapar(p.motivo)} <small>${escapar(p.trecho)}</small>`) + lista("Códigos de barras repetidos em mais de um produto", r.eansRepetidos, (e) => typeof e === "string" ? escapar(e) : `<b>${escapar(e.ean)}</b> — ficou com o primeiro: ${e.produtos.map((p) => `SKU ${escapar(p.sku)} ${escapar(p.nome)}`).join(" | ")}`) + lista("SKU repetido no arquivo (valem os dados da primeira linha)", r.skusRepetidos, (s) => `Linha ${s.linha}: SKU ${escapar(s.sku)} ${escapar(s.nome)}`) + lista("Estoque negativo no Onepet (mantido)", r.negativos, (s) => `SKU ${escapar(s.sku)} ${escapar(s.nome)}: ${n(s.estoque)}`) + lista("Valores ilegíveis", r.ilegiveis, (s) => `Linha ${s.linha}: ${escapar(s.coluna)} "${escapar(s.texto)}" — SKU ${escapar(s.sku)} ${escapar(s.nome)}`);
+  }
   async function renderizarBase() {
     await renderizarStatusBase([document.getElementById("statusBaseAtual")]);
     const info = await getConfig("baseImportInfo", null);
     const el = document.getElementById("resumoImportacao");
     el.classList.toggle("hidden", !info || await contarProdutos() === 0);
     if (!info) return;
-    const n = (v) => Number(v || 0).toLocaleString("pt-BR");
     const linhas = [
       ["Total de SKUs", info.totalSkus],
       ["Com custo", info.comCusto],
       ["Com preço de venda", info.comVenda],
-      ["Sem custo", info.semCusto],
-      ["Sem preço de venda", info.semVenda],
+      ["Sem custo (vazio ou zero)", info.semCusto],
+      ["Sem preço de venda (vazio ou zero)", info.semVenda],
       ["Inativos ignorados", info.inativosIgnorados],
       ["Códigos de barras (total)", info.totalEans],
-      ["Códigos alternativos (EAN 2 a 4)", info.eansAlternativos]
+      ["Códigos alternativos (EAN 2 a 4)", info.eansAlternativos],
+      ["Códigos de barras repetidos", (info.eansRepetidos || []).length],
+      ["Produtos sem código de barras que bipe", info.semCodigo]
     ];
-    if (info.semSkuIgnorados) linhas.push(["Linhas sem código interno ou EAN (ignoradas)", info.semSkuIgnorados]);
-    if (info.semCodigo) linhas.push(["Produtos sem código de barras que bipe", info.semCodigo]);
-    let html = `<h3>Resumo da última importação</h3><p style="color:var(--text-dim)">${formatarDataHora(info.em)} — ${info.arquivo}</p><table class="tabela-resumo"><tbody>` + linhas.map(([r, v]) => `<tr><td>${r}</td><td><b>${n(v)}</b></td></tr>`).join("") + "</tbody></table>";
-    if (info.eansRepetidos && info.eansRepetidos.length) {
-      html += `<p style="color:var(--warn);margin-top:0.8em">${info.eansRepetidos.length} código(s) de barras aparecem em mais de um produto no Onepet: ${info.eansRepetidos.join(", ")}. Vale a pena conferir o cadastro.</p>`;
-    }
-    el.innerHTML = html;
+    const leitura = info.codificacao ? ` · ${escapar(info.codificacao)}, separado por ${escapar(nomeSeparador(info.separador))}` : "";
+    el.innerHTML = `<h3>Resumo da última importação</h3><p style="color:var(--text-dim)">${formatarDataHora(info.em)} — ${escapar(info.arquivo)}${leitura}</p>` + avisosImportacao(info) + conferencia(info) + '<table class="tabela-resumo"><tbody>' + linhas.map(([r, v]) => `<tr><td>${r}</td><td class="num"><b>${n(v)}</b></td></tr>`).join("") + "</tbody></table>" + tabelaAmostra(info.amostra) + detalhesImportacao(info);
   }
   async function iniciar() {
     await renderizarBase();
@@ -731,43 +914,63 @@
     await renderizarStatusSenhaGerente();
     toast("Senha do Gerente salva.", "");
   });
+  function recusar(titulo, corpo) {
+    document.getElementById("alertaImportacao").innerHTML = `<div class="aviso-base erro">NÃO IMPORTADO — ${titulo}<small>${corpo}</small></div>`;
+    toast("Arquivo não importado.", "erro");
+  }
+  function confirmarImportacao(resultado, info) {
+    return abrirModal(`
+    <h3>Conferir antes de importar</h3>
+    <p>${info.formato === "onepet" ? "Relatório do Onepet" : "Planilha simples"}: <b>${n(info.totalSkus)}</b> produtos e <b>${n(info.totalEans)}</b> códigos de barras. Isso substitui a base atual; as contagens feitas não são apagadas.</p>
+    ${avisosImportacao(info)}${conferencia(info)}${tabelaAmostra(info.amostra)}${detalhesImportacao(info)}
+    <div class="row" style="margin-top:1em">
+      <button data-acao="nao" class="ghost">Cancelar</button>
+      <button data-acao="sim" class="primary">Importar</button>
+    </div>
+  `, {
+      onAbrir(overlay, fechar) {
+        overlay.querySelector(".modal-box").classList.add("larga");
+        overlay.querySelector('[data-acao="sim"]').addEventListener("click", () => fechar(true));
+        overlay.querySelector('[data-acao="nao"]').addEventListener("click", () => fechar(false));
+      }
+    });
+  }
+  async function importarArquivo(file) {
+    const alerta = document.getElementById("alertaImportacao");
+    alerta.innerHTML = '<div class="carregando">Lendo o arquivo…</div>';
+    const { texto, codificacao, avisos } = decodificar(await file.arrayBuffer());
+    const tabela = lerTabela(texto);
+    const resultado = normalizarBaseProdutos(tabela);
+    alerta.innerHTML = "";
+    if (resultado.formato === "desconhecido") {
+      recusar(
+        "faltam colunas no arquivo.",
+        `Faltando: <b>${resultado.faltando.map(escapar).join(", ")}</b><br>Esperadas: ${resultado.esperadas.map(escapar).join(", ")}<br>Encontradas: ${resultado.encontradas.length ? resultado.encontradas.map(escapar).join(", ") : "(nenhuma)"}`
+      );
+      return;
+    }
+    const info = { ...resultado.resumo, codificacao, separador: tabela.separador, avisos, arquivo: file.name, formato: resultado.formato };
+    if (!resultado.produtos.length) {
+      recusar("nenhum produto pôde ser lido.", "A base anterior continua como estava.");
+      alerta.innerHTML += avisosImportacao(info) + detalhesImportacao(info);
+      return;
+    }
+    if (!await confirmarImportacao(resultado, info)) return;
+    alerta.innerHTML = '<div class="carregando">Gravando a base…</div>';
+    await importarProdutos(resultado.produtos);
+    await setConfig("baseImportInfo", { ...info, em: (/* @__PURE__ */ new Date()).toISOString() });
+    alerta.innerHTML = "";
+    toast(`${n(info.totalSkus)} produtos importados (${n(info.totalEans)} códigos de barras).`, "");
+    await renderizarBase();
+  }
   document.getElementById("inputBaseProdutos").addEventListener("change", async (ev) => {
     const file = ev.target.files[0];
     if (!file) return;
-    const texto = await lerArquivoComoTexto(file);
-    const linhas = parseCSV(texto);
-    if (linhas.length === 0) {
-      toast("Arquivo vazio.", "erro");
-      ev.target.value = "";
-      return;
+    try {
+      await importarArquivo(file);
+    } catch (e) {
+      recusar("erro ao ler o arquivo.", escapar(e.message));
     }
-    const resultado = normalizarBaseProdutos(linhas);
-    if (resultado.formato === "desconhecido") {
-      toast("Não reconheci as colunas do arquivo. Esperado o export nativo do Onepet, ou o formato simples ean,sku,descricao,custo,venda.", "erro");
-      ev.target.value = "";
-      return;
-    }
-    const skusDistintos = resultado.resumo.totalSkus;
-    const nomeFormato = resultado.formato === "onepet" ? "Onepet (nativo)" : "simples (ean,sku,descricao,custo,venda)";
-    let msg = `Formato detectado: ${nomeFormato}. Importar ${skusDistintos} produtos (${resultado.resumo.totalEans} códigos de barras, incluindo alternativos)? Isso substitui totalmente a base atual. As contagens já feitas não são apagadas.`;
-    if (resultado.ignoradosInativos > 0) msg += ` ${resultado.ignoradosInativos} linha(s) com status diferente de "Ativo" foram ignoradas.`;
-    if (resultado.ignoradosSemSku > 0) msg += ` ${resultado.ignoradosSemSku} linha(s) sem SKU/EAN foram ignoradas.`;
-    const ok = await confirmar(msg);
-    if (!ok) {
-      ev.target.value = "";
-      return;
-    }
-    await importarProdutos(resultado.produtos);
-    await setConfig("baseImportInfo", {
-      ...resultado.resumo,
-      em: (/* @__PURE__ */ new Date()).toISOString(),
-      arquivo: file.name,
-      formato: resultado.formato,
-      inativosIgnorados: resultado.ignoradosInativos,
-      semSkuIgnorados: resultado.ignoradosSemSku
-    });
-    toast(`${skusDistintos} produtos importados (${resultado.resumo.totalEans} códigos de barras).`, "");
-    await renderizarBase();
     ev.target.value = "";
   });
   document.getElementById("btnSalvarDispositivo").addEventListener("click", () => {

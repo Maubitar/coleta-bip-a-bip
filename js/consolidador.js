@@ -1,7 +1,7 @@
 // Gerado automaticamente a partir de js/src/consolidador.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "cb12797";
+  var BUILD = "cf3dbf2";
 
   // js/src/swRegistro.js
   var URL_PUBLICADA = "https://maubitar.github.io/coleta-bip-a-bip/";
@@ -103,84 +103,192 @@
     const corpo = linhas.map((linha) => colunas.map((c) => paraCampoCSV(linha[c])).join(",")).join("\r\n");
     return cabecalho + "\r\n" + corpo + (corpo ? "\r\n" : "");
   }
-  function parseCSV(texto) {
-    if (texto.charCodeAt(0) === 65279) texto = texto.slice(1);
-    const linhas = [];
-    let linhaAtual = [];
-    let campoAtual = "";
-    let dentroAspas = false;
+
+  // js/src/leitura.js
+  var INVISIVEIS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00AD\u200B-\u200F\u2028-\u202E\u2060-\u2064\uFEFF]/g;
+  var CP850 = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜø£Ø×ƒáíóúñÑªº¿®¬½¼¡«»░▒▓│┤ÁÂÀ©╣║╗╝¢¥┐└┴┬├─┼ãÃ╚╔╩╦╠═╬¤ðÐÊËÈıÍÎÏ┘┌█▄¦Ì▀ÓßÔÒõÕµþÞÚÛÙýÝ¯´­±‗¾¶§÷¸°¨·¹³²■ ";
+  function pareceDOS(b) {
+    let dos = 0;
+    let windows = 0;
+    for (const c of b) {
+      if (c === 128 || c === 130 || c === 135 || c === 136 || c === 144 || c >= 160 && c <= 163 || c === 198) dos++;
+      else if (c === 225 || c === 227 || c === 231 || c === 233 || c === 234 || c === 237 || c === 243 || c === 244 || c === 245 || c === 250) windows++;
+    }
+    return dos >= 3 && dos > windows * 3;
+  }
+  function decodificar(dados) {
+    const b = dados instanceof Uint8Array ? dados : new Uint8Array(dados);
+    const avisos = [];
+    let texto;
+    let codificacao;
+    if (b[0] === 239 && b[1] === 187 && b[2] === 191) {
+      codificacao = "UTF-8 (com BOM)";
+      texto = new TextDecoder("utf-8").decode(b.subarray(3));
+    } else if (b[0] === 255 && b[1] === 254 || b[0] === 254 && b[1] === 255) {
+      codificacao = "UTF-16";
+      texto = new TextDecoder(b[0] === 255 ? "utf-16le" : "utf-16be").decode(b.subarray(2));
+    } else {
+      const utf8 = new TextDecoder("utf-8").decode(b);
+      const ruins = (utf8.match(/\uFFFD/g) || []).length;
+      const bons = (utf8.match(/[^\u0000-\u007F\uFFFD]/g) || []).length;
+      if (ruins === 0 || bons > ruins) {
+        codificacao = "UTF-8";
+        texto = utf8;
+      } else if (pareceDOS(b)) {
+        codificacao = "DOS (CP850)";
+        texto = Array.from(b, (c) => c < 128 ? String.fromCharCode(c) : CP850[c - 128]).join("");
+      } else {
+        codificacao = "Windows-1252 (ANSI)";
+        texto = new TextDecoder("windows-1252").decode(b);
+      }
+    }
+    if (/[\uFFFD\u0080-\u009F]/.test(texto)) avisos.push("O arquivo tem caracteres inválidos — algum nome pode aparecer quebrado.");
+    else if (/Ã[\u0080-¿]|Â[\u00A0-¿]|ï¿½/.test(texto)) avisos.push("O arquivo parece ter acentos já quebrados (foi salvo com a codificação errada). Vale reexportar do Onepet.");
+    return { texto, codificacao, avisos };
+  }
+  function chaveTexto(valor) {
+    return String(valor ?? "").replace(INVISIVEIS, "").normalize("NFD").replace(/[\u0300-\u036F]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+  }
+  var limparTexto = (valor) => String(valor ?? "").replace(INVISIVEIS, "").trim();
+  function limparCodigo(valor) {
+    let s = String(valor ?? "").replace(INVISIVEIS, "").replace(/\s+/g, "");
+    s = s.replace(/^=(?=")/, "");
+    s = s.replace(/["“”]/g, "").replace(/^['’‘`´]+/, "");
+    return s.toUpperCase();
+  }
+  var ehNotacaoCientifica = (codigo) => /^\d+([.,]\d+)?E\+?\d+$/i.test(String(codigo).trim());
+  function lerQuantidade(valor) {
+    const s = String(valor ?? "").replace(INVISIVEIS, "").replace(/\s+/g, "");
+    if (s === "") return { valor: null, ilegivel: false };
+    if (!/^-?[\d.,]+$/.test(s)) return { valor: null, ilegivel: true };
+    let n = s;
+    if (s.includes(",")) n = s.replace(/\./g, "").replace(",", ".");
+    else if ((s.match(/\./g) || []).length > 1) n = s.replace(/\./g, "");
+    const numero = Number(n);
+    return Number.isFinite(numero) ? { valor: numero, ilegivel: false } : { valor: null, ilegivel: true };
+  }
+  function separarCampos(linha, sep, aspaFinalLiteral = false) {
+    const campos = [];
+    const n = linha.length;
     let i = 0;
-    const n = texto.length;
-    function fimCampo() {
-      linhaAtual.push(campoAtual);
-      campoAtual = "";
-    }
-    function fimLinha() {
-      fimCampo();
-      linhas.push(linhaAtual);
-      linhaAtual = [];
-    }
-    while (i < n) {
-      const c = texto[i];
-      if (dentroAspas) {
-        if (c === '"') {
-          if (texto[i + 1] === '"') {
-            campoAtual += '"';
-            i += 2;
+    for (; ; ) {
+      let valor = "";
+      let j = i;
+      while (linha[j] === " ") j++;
+      if (linha[j] === '"') {
+        i = j + 1;
+        let fechou = false;
+        while (i < n) {
+          const c = linha[i];
+          if (c === '"') {
+            if (linha[i + 1] === '"') {
+              if (aspaFinalLiteral && (i + 2 >= n || linha[i + 2] === sep)) {
+                valor += '"';
+                i += 2;
+                fechou = true;
+                break;
+              }
+              valor += '"';
+              i += 2;
+              continue;
+            }
+            let k = i + 1;
+            while (linha[k] === " ") k++;
+            if (k >= n || linha[k] === sep) {
+              fechou = true;
+              i = k;
+              break;
+            }
+            valor += '"';
+            i++;
             continue;
           }
-          dentroAspas = false;
+          valor += c;
           i++;
-          continue;
         }
-        campoAtual += c;
-        i++;
-        continue;
+        if (!fechou) return { campos, aberto: true };
+      } else {
+        while (i < n && linha[i] !== sep) valor += linha[i++];
       }
-      if (c === '"') {
-        dentroAspas = true;
-        i++;
-        continue;
-      }
-      if (c === ",") {
-        fimCampo();
-        i++;
-        continue;
-      }
-      if (c === "\r") {
-        i++;
-        continue;
-      }
-      if (c === "\n") {
-        fimLinha();
-        i++;
-        continue;
-      }
-      campoAtual += c;
+      campos.push(valor);
+      if (i >= n) return { campos, aberto: false };
       i++;
     }
-    if (campoAtual.length > 0 || linhaAtual.length > 0) fimLinha();
-    const linhasNaoVazias = linhas.filter((l) => !(l.length === 1 && l[0] === ""));
-    if (linhasNaoVazias.length === 0) return [];
-    const cabecalho = linhasNaoVazias[0].map((h) => h.trim());
-    const registros = [];
-    for (let li = 1; li < linhasNaoVazias.length; li++) {
-      const l = linhasNaoVazias[li];
-      const obj = {};
-      cabecalho.forEach((h, idx) => {
-        obj[h] = l[idx] !== void 0 ? l[idx] : "";
-      });
-      registros.push(obj);
-    }
-    return registros;
   }
-  function lerArquivoComoTexto(file) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result);
-      reader.onerror = () => reject(reader.error);
-      reader.readAsText(file, "utf-8");
-    });
+  function detectarSeparador(linha) {
+    let dentro = false;
+    const total = { ",": 0, ";": 0, "	": 0 };
+    for (const c of linha) {
+      if (c === '"') dentro = !dentro;
+      else if (!dentro && c in total) total[c]++;
+    }
+    return Object.entries(total).sort((a, b) => b[1] - a[1])[0][0];
+  }
+  var CABECALHOS_CONHECIDOS = ["cod", "codigo de barras", "sku", "ean", "sessao_id"];
+  function lerTabela(texto) {
+    const linhas = String(texto).split(/\r\n|\n|\r/);
+    if (linhas[linhas.length - 1] === "") linhas.pop();
+    const vazia = (l) => l.replace(INVISIVEIS, "").replace(/[;,\t\s"]/g, "") === "";
+    let inicio = linhas.findIndex((l) => !vazia(l));
+    if (inicio < 0) return { cabecalho: [], chaves: [], linhas: [], puladas: [], vazias: 0, titulos: 0, separador: ",", totalLinhas: 0 };
+    for (let i = inicio; i < Math.min(linhas.length, inicio + 10); i++) {
+      const campos = separarCampos(linhas[i], detectarSeparador(linhas[i])).campos.map((c) => chaveTexto(c).replace(/[.:]$/, ""));
+      if (campos.some((c) => CABECALHOS_CONHECIDOS.includes(c))) {
+        inicio = i;
+        break;
+      }
+    }
+    const titulos = linhas.slice(0, inicio).filter((l) => !vazia(l)).length;
+    const separador = detectarSeparador(linhas[inicio]);
+    const cabecalho = separarCampos(linhas[inicio], separador).campos.map(limparTexto);
+    const chaves = cabecalho.map((c) => chaveTexto(c).replace(/[.:]$/, ""));
+    const colunas = chaves.length;
+    const serve = (r) => !r.aberto && (r.campos.length === colunas || r.campos.length > colunas && r.campos.slice(colunas).every((c) => c.trim() === ""));
+    const boas = [];
+    const puladas = [];
+    let vazias = 0;
+    let total = 0;
+    for (let i = inicio + 1; i < linhas.length; i++) {
+      const linha = linhas[i];
+      if (vazia(linha)) {
+        vazias++;
+        continue;
+      }
+      const numero = i + 1;
+      total++;
+      let r = separarCampos(linha, separador);
+      if (!serve(r)) {
+        const outra = separarCampos(linha, separador, true);
+        if (serve(outra)) r = outra;
+      }
+      if (r.aberto) {
+        let junto = linha;
+        for (let k = 1; k <= 5 && i + k < linhas.length; k++) {
+          if (serve(separarCampos(linhas[i + k], separador))) break;
+          junto += "\n" + linhas[i + k];
+          const tentativa = separarCampos(junto, separador);
+          if (serve(tentativa)) {
+            r = tentativa;
+            i += k;
+            break;
+          }
+        }
+      }
+      if (!serve(r)) {
+        puladas.push({
+          linha: numero,
+          motivo: r.aberto ? "aspas abertas e não fechadas" : r.campos.length > colunas ? "colunas a mais que o cabeçalho" : "colunas a menos que o cabeçalho",
+          trecho: linha.slice(0, 80)
+        });
+        continue;
+      }
+      const v = {};
+      chaves.forEach((chave, idx) => {
+        if (!(chave in v)) v[chave] = r.campos[idx] ?? "";
+      });
+      boas.push({ linha: numero, v });
+    }
+    return { cabecalho, chaves, linhas: boas, puladas, vazias, titulos, separador, totalLinhas: total };
   }
 
   // js/src/util.js
@@ -198,6 +306,9 @@
     a.click();
     document.body.removeChild(a);
     setTimeout(() => URL.revokeObjectURL(url), 1e4);
+  }
+  function escapar(texto) {
+    return String(texto ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
   function formatarMoeda(valor) {
     return (Number(valor) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -365,7 +476,7 @@
       const localExtraLen = view.getUint16(localHeaderOffset + 28, true);
       const dadosInicio = localHeaderOffset + 30 + localNomeLen + localExtraLen;
       const dados = bytes.slice(dadosInicio, dadosInicio + tamanhoOriginal);
-      resultado.push({ nome, texto: dec.decode(dados) });
+      resultado.push({ nome, bytes: dados });
       cdOffset += 46 + nomeLen + extraLen + comentarioLen;
     }
     return resultado;
@@ -586,7 +697,7 @@
   // js/src/analise.js
   var formatarQtd = (n) => (Number(n) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
   var formatarPct = (n) => `${(Number(n) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
-  var compararSku = (a, b) => String(a).localeCompare(String(b), "pt-BR", { numeric: true });
+  var compararSku = (a, b) => chaveTexto(a).localeCompare(chaveTexto(b), "pt-BR", { numeric: true });
   function mapaBase(produtos) {
     const base = /* @__PURE__ */ new Map();
     produtos.forEach((p) => {
@@ -598,18 +709,20 @@
         subGrupo: p.subGrupo || "",
         custo: p.custo || 0,
         venda: p.venda || 0,
-        estoque: p.estoque || 0
+        estoque: p.estoque || 0,
+        codigoRepetido: !!p.codigoRepetido
       });
     });
     return base;
   }
   function acumular(mapa, nome, item) {
-    const linha = mapa.get(nome) || { nome, unidades: 0, custo: 0, venda: 0, margem: 0 };
+    const chave = chaveTexto(nome);
+    const linha = mapa.get(chave) || { nome, unidades: 0, custo: 0, venda: 0, margem: 0 };
     linha.unidades += item.qtd;
     linha.custo += item.custo;
     linha.venda += item.venda;
     linha.margem += item.margem;
-    mapa.set(nome, linha);
+    mapa.set(chave, linha);
   }
   var porValor = (mapa) => [...mapa.values()].sort((a, b) => b.custo - a.custo || compararSku(a.nome, b.nome));
   function analisar({ sessoes, produtos = [], desconhecidos = [], estoqueManual: estoqueManual2 = null }) {
@@ -641,6 +754,7 @@
           descricao: info && info.descricao || i.descricao || "",
           grupoLinha: info && info.grupoLinha || "",
           naBase: !!info,
+          codigoRepetido: !!(info && info.codigoRepetido),
           qtd: 0,
           custoTotal: 0,
           vendaTotal: 0,
@@ -717,6 +831,7 @@
         comparacao.push({
           sku,
           contado: !!contado,
+          codigoRepetido: !!(info && info.codigoRepetido),
           descricao: contado && contado.descricao || info && info.descricao || "",
           grupoLinha: info && info.grupoLinha || "",
           qtdContada,
@@ -745,8 +860,9 @@
       comparacao,
       semCusto: contados.filter((l) => l.semCusto).sort((a, b) => compararSku(a.sku, b.sku)),
       semVenda: contados.filter((l) => l.semVenda).sort((a, b) => compararSku(a.sku, b.sku)),
+      codigoRepetido: contados.filter((l) => l.codigoRepetido).sort((a, b) => compararSku(a.sku, b.sku)),
       desconhecidos: { lista: listaDesconhecidos, distintos: listaDesconhecidos.length, unidades: listaDesconhecidos.reduce((a, d) => a + d.qtd, 0) },
-      listaOnepet: contados.slice().sort((a, b) => compararSku(a.sku, b.sku)).map((l) => ({ sku: l.sku, descricao: l.descricao, qtd: l.qtd })),
+      listaOnepet: contados.slice().sort((a, b) => compararSku(a.sku, b.sku)).map((l) => ({ sku: l.sku, descricao: l.descricao, qtd: l.qtd, codigoRepetido: l.codigoRepetido })),
       parcial: sessoes.some((s) => s.status && s.status !== "finalizada")
     };
   }
@@ -794,6 +910,10 @@
     if (r.semCusto.length) {
       linhas.push("", "ITENS CONTADOS SEM CUSTO (não entram no valor)");
       r.semCusto.forEach((l) => linhas.push(`- SKU ${l.sku} ${l.descricao} (${formatarQtd(l.qtd)} un.)`));
+    }
+    if (r.codigoRepetido.length) {
+      linhas.push("", "CÓDIGO DE BARRAS REPETIDO NO CADASTRO (revisar antes de lançar)");
+      r.codigoRepetido.forEach((l) => linhas.push(`- SKU ${l.sku} ${l.descricao} (${formatarQtd(l.qtd)} un.)`));
     }
     return linhas.join("\n");
   }
@@ -859,14 +979,6 @@
     document.getElementById("statusResetDispositivo").innerHTML = `✅ Resetado em ${(/* @__PURE__ */ new Date()).toLocaleString("pt-BR")}: <b>${resultado.sessoesApagadas}</b> sessão(ões) e <b>${resultado.leiturasApagadas}</b> leitura(s) de log apagadas. Mantidos: base de produtos (${totalProdutos} códigos) e correções de EAN (${correcoes.length}).`;
     toast("Dados de contagem deste dispositivo foram resetados.", "");
   });
-  function lerArquivoComoArrayBuffer(file) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result);
-      reader.onerror = () => reject(reader.error);
-      reader.readAsArrayBuffer(file);
-    });
-  }
   var sessoesImportadas = [];
   var desconhecidosImportados = [];
   var estoqueOnepet = null;
@@ -914,59 +1026,76 @@
     for (const file of arquivos) {
       if (/\.zip$/i.test(file.name)) {
         try {
-          const buffer = await lerArquivoComoArrayBuffer(file);
-          const dentro = await lerZip(buffer);
-          dentro.forEach((e) => entradas.push({ nome: e.nome, texto: e.texto, origemZip: file.name }));
+          entradas.push(...await lerZip(await file.arrayBuffer()));
         } catch (e) {
           ignorados.push(`${file.name} (erro ao abrir zip: ${e.message})`);
         }
       } else {
-        const texto = await lerArquivoComoTexto(file);
-        entradas.push({ nome: file.name, texto, origemZip: null });
+        entradas.push({ nome: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
       }
     }
-    for (const { nome, texto } of entradas) {
-      if (/_desconhecidos\.csv$/i.test(nome)) {
+    const problemas = [];
+    let temCientifica = false;
+    for (const { nome, bytes } of entradas) {
+      const eSessao = /_sessao\.csv$/i.test(nome);
+      const eDesconhecidos = /_desconhecidos\.csv$/i.test(nome);
+      if (!eSessao && !eDesconhecidos) {
+        if (!/_log\.csv$/i.test(nome)) ignorados.push(nome + " (tipo não reconhecido)");
+        continue;
+      }
+      const { texto, avisos } = decodificar(bytes);
+      avisos.forEach((a) => problemas.push(`${nome}: ${a}`));
+      if (eDesconhecidos) {
         if (desconhecidosVistos.has(nome + texto)) continue;
         desconhecidosVistos.add(nome + texto);
       }
-      const linhas = parseCSV(texto);
-      if (/_sessao\.csv$/i.test(nome)) {
-        if (linhas.length === 0) {
-          ignorados.push(nome + " (vazio)");
-          continue;
-        }
-        const sessaoId = linhas[0].sessao_id;
-        if (idsVistos.has(sessaoId)) {
-          ignorados.push(nome + " (sessão duplicada, ignorada)");
-          continue;
-        }
-        idsVistos.add(sessaoId);
-        sessoesImportadas.push({
-          sessao_id: sessaoId,
-          setor: linhas[0].setor,
-          operador: linhas[0].operador,
-          inicio: linhas[0].inicio,
-          fim: linhas[0].fim,
-          dispositivo: linhas[0].dispositivo,
-          arquivo: nome,
-          itens: linhas.map((l) => ({
-            sku: l.sku,
-            qtd: Number(l.qtd) || 0,
-            custoUnit: Number(l.custo_unit) || 0,
-            valorTotalCusto: Number(l.valor_total_custo) || 0,
-            vendaUnit: Number(l.venda_unit) || 0,
-            valorTotalVenda: Number(l.valor_total_venda) || 0
-          }))
-        });
-      } else if (/_desconhecidos\.csv$/i.test(nome)) {
-        linhas.forEach((l) => desconhecidosImportados.push({ ean: l.ean, qtd: Number(l.qtd) || 0, arquivo: nome }));
-      } else if (/_log\.csv$/i.test(nome)) {
-      } else {
-        ignorados.push(nome + " (tipo não reconhecido)");
+      const tabela = lerTabela(texto);
+      const obrigatorias = eSessao ? ["sessao_id", "sku", "qtd", "setor"] : ["ean", "qtd"];
+      const faltando = obrigatorias.filter((c) => !tabela.chaves.includes(c));
+      if (faltando.length) {
+        ignorados.push(`${nome} (não importado: esperava as colunas ${obrigatorias.join(", ")}; encontrei ${tabela.cabecalho.join(", ") || "nenhuma"})`);
+        continue;
       }
+      tabela.puladas.forEach((p) => problemas.push(`${nome}, linha ${p.linha}: ${p.motivo}`));
+      const linhas = [];
+      for (const { linha, v } of tabela.linhas) {
+        const codigo = limparCodigo(eSessao ? v["sku"] : v["ean"]);
+        const qtd = lerQuantidade(v["qtd"]);
+        if (!codigo) problemas.push(`${nome}, linha ${linha}: sem ${eSessao ? "SKU" : "código"}`);
+        else if (ehNotacaoCientifica(codigo)) {
+          temCientifica = true;
+          problemas.push(`${nome}, linha ${linha}: código em notação científica (${codigo}) — recusado`);
+        } else if (qtd.valor === null) problemas.push(`${nome}, linha ${linha}: quantidade ilegível "${v["qtd"]}"`);
+        else linhas.push({ v, codigo, qtd: qtd.valor });
+      }
+      if (eDesconhecidos) {
+        linhas.forEach((l) => desconhecidosImportados.push({ ean: l.codigo, qtd: l.qtd, arquivo: nome }));
+        continue;
+      }
+      if (!linhas.length) {
+        ignorados.push(nome + " (sem itens)");
+        continue;
+      }
+      const primeira = linhas[0].v;
+      const sessaoId = primeira["sessao_id"];
+      if (idsVistos.has(sessaoId)) {
+        ignorados.push(nome + " (sessão duplicada, ignorada)");
+        continue;
+      }
+      idsVistos.add(sessaoId);
+      sessoesImportadas.push({
+        sessao_id: sessaoId,
+        setor: primeira["setor"],
+        operador: primeira["operador"],
+        inicio: primeira["inicio"],
+        fim: primeira["fim"],
+        dispositivo: primeira["dispositivo"],
+        arquivo: nome,
+        // Só SKU e quantidade: custo e venda que venham no arquivo são ignorados (vale a base).
+        itens: linhas.map((l) => ({ sku: l.codigo, qtd: l.qtd }))
+      });
     }
-    resumoArquivos.innerHTML = `${sessoesImportadas.length} sessão(ões) e ${desconhecidosImportados.length} linha(s) de desconhecidos carregadas.` + (ignorados.length ? `<br><span style="color:var(--warn)">Ignorados: ${ignorados.join(", ")}</span>` : "");
+    resumoArquivos.innerHTML = `${sessoesImportadas.length} sessão(ões) e ${desconhecidosImportados.length} linha(s) de desconhecidos carregadas.` + (ignorados.length ? `<br><span style="color:var(--warn)">Ignorados: ${ignorados.map(escapar).join(", ")}</span>` : "") + (problemas.length ? `<div class="aviso-base ${temCientifica ? "erro" : "atencao"}">${problemas.length} problema(s) nos arquivos${temCientifica ? " — códigos estragados pelo Excel: peça o .zip original ao operador" : ""}:<small>${problemas.slice(0, 20).map(escapar).join("<br>")}${problemas.length > 20 ? "<br>…" : ""}</small></div>` : "");
     sessoesImportadas = precificar(sessoesImportadas, produtosBase);
     document.getElementById("avisoSemBase").classList.toggle("hidden", produtosBase.length > 0);
     renderizarResumo();
@@ -976,12 +1105,29 @@
   inputEstoqueOnepet.addEventListener("change", async () => {
     const file = inputEstoqueOnepet.files[0];
     if (!file) return;
-    const texto = await lerArquivoComoTexto(file);
-    const linhas = parseCSV(texto);
-    estoqueOnepet = new Map(linhas.filter((l) => l.sku).map((l) => [String(l.sku).trim(), Number(l.qtd_sistema) || 0]));
+    const { texto, codificacao, avisos } = decodificar(await file.arrayBuffer());
+    const tabela = lerTabela(texto);
+    const colunaQtd = tabela.chaves.find((c) => chaveTexto(c).replace(/[_ ]/g, "") === "qtdsistema");
+    const resumo = document.getElementById("resumoOnepet");
+    if (!tabela.chaves.includes("sku") || !colunaQtd) {
+      resumo.innerHTML = `<div class="aviso-base erro">NÃO IMPORTADO — colunas esperadas: sku, qtd_sistema<small>Encontradas: ${escapar(tabela.cabecalho.join(", ") || "(nenhuma)")}. A referência anterior continua valendo.</small></div>`;
+      return;
+    }
+    const novo = /* @__PURE__ */ new Map();
+    const problemas = [...avisos, ...tabela.puladas.map((l) => `Linha ${l.linha}: ${l.motivo}`)];
+    for (const { linha, v } of tabela.linhas) {
+      const sku = limparCodigo(v["sku"]);
+      const qtd = lerQuantidade(v[colunaQtd]);
+      if (!sku) problemas.push(`Linha ${linha}: sem SKU`);
+      else if (ehNotacaoCientifica(sku)) problemas.push(`Linha ${linha}: SKU em notação científica (${sku}) — recusado. Reexporte sem abrir no Excel.`);
+      else if (qtd.ilegivel) problemas.push(`Linha ${linha}: quantidade ilegível "${v[colunaQtd]}"`);
+      else if (novo.has(sku)) problemas.push(`Linha ${linha}: SKU ${sku} repetido — valeu a primeira linha`);
+      else novo.set(sku, qtd.valor ?? 0);
+    }
+    estoqueOnepet = novo;
     estoqueManual = estoqueOnepet;
     if (sessoesImportadas.length) await guardarParaDashboard();
-    document.getElementById("resumoOnepet").textContent = `Referência substituída manualmente: ${estoqueOnepet.size} SKUs carregados do arquivo.`;
+    resumo.innerHTML = `Referência substituída: ${estoqueOnepet.size} SKUs de ${tabela.totalLinhas} linhas (${escapar(codificacao)}).` + (problemas.length ? `<div class="aviso-base atencao">${problemas.slice(0, 20).map(escapar).join("<br>")}${problemas.length > 20 ? "<br>…" : ""}</div>` : "");
     renderizarPrioridadeAjuste();
   });
   var MAX_LINHAS_PRIORIDADE = 500;
@@ -997,7 +1143,7 @@
     card.classList.remove("hidden");
     document.getElementById("tabelaDivergencia").innerHTML = linhas.slice(0, MAX_LINHAS_PRIORIDADE).map((l) => `
     <tr>
-      <td>${l.sku}</td><td>${l.descricao}</td><td>${formatarQtd(l.qtdContada)}</td><td>${formatarQtd(l.qtdSistema)}</td>
+      <td>${escapar(l.sku)}</td><td>${escapar(l.descricao)}</td><td>${formatarQtd(l.qtdContada)}</td><td>${formatarQtd(l.qtdSistema)}</td>
       <td style="font-weight:700">${l.diffQtd > 0 ? "+" : ""}${formatarQtd(l.diffQtd)}</td>
       <td style="font-weight:700">${formatarMoeda(l.diffValor)}</td>
       <td>${l.setores}</td>

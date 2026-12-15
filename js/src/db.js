@@ -13,7 +13,7 @@
 // custo/venda: preços sigilosos. Nunca são exibidos na tela de contagem (operador) —
 // só aparecem na área do Gerente (consolidador.html), protegida por senha (ver js/auth.js).
 
-import { parseNumeroBR } from './util.js';
+import { limparCodigo, variacoesDeCodigo } from './leitura.js';
 
 const DB_NAME = 'bipabip_db';
 const DB_VERSION = 2;
@@ -110,11 +110,13 @@ export async function importarProdutos(lista) {
         ean: String(p.ean).trim(),
         sku: String(p.sku).trim(),
         descricao: p.descricao ? String(p.descricao).trim() : '',
-        custo: parseNumeroBR(p.custo),
-        venda: parseNumeroBR(p.venda),
-        estoque: parseNumeroBR(p.estoque),
+        custo: p.custo ?? null, // null = sem custo cadastrado (nunca vira zero em silêncio)
+        venda: p.venda ?? null,
+        estoque: p.estoque ?? 0,
         grupoLinha: p.grupoLinha ? String(p.grupoLinha).trim() : '',
         subGrupo: p.subGrupo ? String(p.subGrupo).trim() : '',
+        codigoRepetido: !!p.codigoRepetido,
+        eanRepetido: !!p.eanRepetido,
       });
     }
     return lista.length;
@@ -159,7 +161,7 @@ export async function salvarCorrecaoEan({ ean, sku, descricao, operador }) {
   const db = await abrirDB();
   return tx(db, ['correcoes'], 'readwrite', async (t) => {
     const registro = {
-      ean: String(ean).trim(),
+      ean: limparCodigo(ean),
       sku: String(sku).trim(),
       descricao: descricao || '',
       data_correcao: new Date().toISOString(),
@@ -185,31 +187,47 @@ export async function removerCorrecaoEan(ean) {
   });
 }
 
-// Resolve um EAN checando primeiro a base original, depois as correções.
-// Retorna um objeto no mesmo formato de 'produtos' (com custo/venda sempre atuais,
-// buscados por SKU na base original) ou null se realmente desconhecido.
+// Acha o produto de um código bipado. Ordem: o código como veio (limpo) na base, depois nas
+// correções; só então a variação com/sem zero à esquerda (EAN-13 x UPC-A), e apenas quando o
+// resultado é único. 't' precisa incluir as stores 'produtos' e 'correcoes'.
+async function procurarCodigo(t, codigo) {
+  const direto = await reqProm(t.objectStore('produtos').get(codigo));
+  if (direto) return { ...direto, viaCorrecao: false };
+
+  const correcao = await reqProm(t.objectStore('correcoes').get(codigo));
+  if (!correcao) return null;
+
+  const porSku = await reqProm(t.objectStore('produtos').index('sku').getAll(IDBKeyRange.only(correcao.sku)));
+  const atual = porSku[0];
+  return {
+    ean: codigo,
+    sku: correcao.sku,
+    descricao: atual ? atual.descricao : correcao.descricao,
+    custo: atual ? atual.custo : 0,
+    venda: atual ? atual.venda : 0,
+    codigoRepetido: atual ? atual.codigoRepetido : false,
+    viaCorrecao: true,
+  };
+}
+
+async function resolverEan(t, bruto) {
+  const codigo = limparCodigo(bruto);
+  const original = String(bruto).trim();
+  const exato = (await procurarCodigo(t, codigo)) || (original !== codigo ? await procurarCodigo(t, original) : null);
+  if (exato) return exato;
+
+  const achados = [];
+  for (const variacao of variacoesDeCodigo(codigo)) {
+    const r = await procurarCodigo(t, variacao);
+    if (r) achados.push(r);
+  }
+  if (new Set(achados.map((r) => r.sku)).size !== 1 || achados.some((r) => r.eanRepetido)) return null;
+  return { ...achados[0], viaVariacao: true };
+}
+
 export async function buscarProdutoPorEanComCorrecao(ean) {
   const db = await abrirDB();
-  const eanLimpo = String(ean).trim();
-  return tx(db, ['produtos', 'correcoes'], 'readonly', async (t) => {
-    const direto = await reqProm(t.objectStore('produtos').get(eanLimpo));
-    if (direto) return { ...direto, viaCorrecao: false };
-
-    const correcao = await reqProm(t.objectStore('correcoes').get(eanLimpo));
-    if (!correcao) return null;
-
-    const idx = t.objectStore('produtos').index('sku');
-    const porSku = await reqProm(idx.getAll(IDBKeyRange.only(correcao.sku)));
-    const produtoAtual = porSku[0];
-    return {
-      ean: eanLimpo,
-      sku: correcao.sku,
-      descricao: produtoAtual ? produtoAtual.descricao : correcao.descricao,
-      custo: produtoAtual ? produtoAtual.custo : 0,
-      venda: produtoAtual ? produtoAtual.venda : 0,
-      viaCorrecao: true,
-    };
-  });
+  return tx(db, ['produtos', 'correcoes'], 'readonly', (t) => resolverEan(t, ean));
 }
 
 // ---------- SESSÕES ----------
@@ -267,7 +285,7 @@ export async function obterItensSessao(sessaoId) {
 // Toda operação que altera quantidade grava uma entrada de log (delta) e
 // atualiza o consolidado 'itens' na MESMA transação — commit atômico por leitura.
 
-async function aplicarDelta(t, { sessaoId, chave, ean, sku, descricao, custo, venda, delta, origem, revertsId, setor, operador, maquina }) {
+async function aplicarDelta(t, { sessaoId, chave, ean, sku, descricao, custo, venda, delta, origem, revertsId, setor, operador, maquina, viaVariacao }) {
   const logStore = t.objectStore('log');
   const itensStore = t.objectStore('itens');
 
@@ -283,6 +301,7 @@ async function aplicarDelta(t, { sessaoId, chave, ean, sku, descricao, custo, ve
     operador,
     maquina,
   };
+  if (viaVariacao) entradaLog.viaVariacao = true; // achado pela variação com/sem zero à esquerda
   const logId = await reqProm(logStore.add(entradaLog));
 
   const id = idItem(sessaoId, chave);
@@ -304,30 +323,11 @@ async function aplicarDelta(t, { sessaoId, chave, ean, sku, descricao, custo, ve
   return { logId, ...entradaLog, novaQtd };
 }
 
-async function resolverEan(t, eanLimpo) {
-  const direto = await reqProm(t.objectStore('produtos').get(eanLimpo));
-  if (direto) return direto;
-
-  const correcao = await reqProm(t.objectStore('correcoes').get(eanLimpo));
-  if (!correcao) return null;
-
-  const idx = t.objectStore('produtos').index('sku');
-  const porSku = await reqProm(idx.getAll(IDBKeyRange.only(correcao.sku)));
-  const produtoAtual = porSku[0];
-  return {
-    ean: eanLimpo,
-    sku: correcao.sku,
-    descricao: produtoAtual ? produtoAtual.descricao : correcao.descricao,
-    custo: produtoAtual ? produtoAtual.custo : 0,
-    venda: produtoAtual ? produtoAtual.venda : 0,
-  };
-}
-
 export async function registrarLeitura(sessaoId, ean, meta) {
   const db = await abrirDB();
   return tx(db, ['produtos', 'correcoes', 'log', 'itens'], 'readwrite', async (t) => {
-    const eanLimpo = String(ean).trim();
-    const produto = await resolverEan(t, eanLimpo);
+    const eanLimpo = limparCodigo(ean);
+    const produto = await resolverEan(t, ean);
     const desconhecido = !produto;
     const chave = desconhecido ? `DESCONHECIDO:${eanLimpo}` : produto.sku;
     const resultado = await aplicarDelta(t, {
@@ -340,9 +340,13 @@ export async function registrarLeitura(sessaoId, ean, meta) {
       venda: desconhecido ? 0 : (produto.venda || 0),
       delta: 1,
       origem: 'bip',
+      viaVariacao: !!(produto && produto.viaVariacao),
       ...meta,
     });
-    return { ...resultado, desconhecido, sku: desconhecido ? null : produto.sku, descricao: desconhecido ? '' : produto.descricao, ean: eanLimpo };
+    return {
+      ...resultado, desconhecido, sku: desconhecido ? null : produto.sku, descricao: desconhecido ? '' : produto.descricao, ean: eanLimpo,
+      viaVariacao: !!(produto && produto.viaVariacao), codigoRepetido: !!(produto && produto.codigoRepetido),
+    };
   });
 }
 

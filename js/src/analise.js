@@ -6,11 +6,13 @@
 // desconhecidos: [{ ean, qtd }]
 // estoqueManual: Map sku -> qtd (arquivo que substitui a coluna Estoque), ou null
 import { formatarMoeda } from './util.js';
+import { chaveTexto } from './leitura.js';
 
 export const formatarQtd = (n) => (Number(n) || 0).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
 export const formatarPct = (n) => `${(Number(n) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
 
-const compararSku = (a, b) => String(a).localeCompare(String(b), 'pt-BR', { numeric: true });
+// Ordena sem diferenciar acento, maiúscula ou espaço duplo (e com números em ordem numérica).
+const compararSku = (a, b) => chaveTexto(a).localeCompare(chaveTexto(b), 'pt-BR', { numeric: true });
 
 export function mapaBase(produtos) {
   const base = new Map();
@@ -18,19 +20,20 @@ export function mapaBase(produtos) {
     if (base.has(p.sku)) return;
     base.set(p.sku, {
       sku: p.sku, descricao: p.descricao || '', grupoLinha: p.grupoLinha || '', subGrupo: p.subGrupo || '',
-      custo: p.custo || 0, venda: p.venda || 0, estoque: p.estoque || 0,
+      custo: p.custo || 0, venda: p.venda || 0, estoque: p.estoque || 0, codigoRepetido: !!p.codigoRepetido,
     });
   });
   return base;
 }
 
 function acumular(mapa, nome, item) {
-  const linha = mapa.get(nome) || { nome, unidades: 0, custo: 0, venda: 0, margem: 0 };
+  const chave = chaveTexto(nome); // "Higiene " e "HIGIENE" são o mesmo grupo; mostra o primeiro nome visto
+  const linha = mapa.get(chave) || { nome, unidades: 0, custo: 0, venda: 0, margem: 0 };
   linha.unidades += item.qtd;
   linha.custo += item.custo;
   linha.venda += item.venda;
   linha.margem += item.margem;
-  mapa.set(nome, linha);
+  mapa.set(chave, linha);
 }
 
 const porValor = (mapa) => [...mapa.values()].sort((a, b) => b.custo - a.custo || compararSku(a.nome, b.nome));
@@ -66,7 +69,7 @@ export function analisar({ sessoes, produtos = [], desconhecidos = [], estoqueMa
 
       const linha = porSku.get(i.sku) || {
         sku: i.sku, descricao: (info && info.descricao) || i.descricao || '', grupoLinha: (info && info.grupoLinha) || '',
-        naBase: !!info, qtd: 0, custoTotal: 0, vendaTotal: 0, setores: new Map(),
+        naBase: !!info, codigoRepetido: !!(info && info.codigoRepetido), qtd: 0, custoTotal: 0, vendaTotal: 0, setores: new Map(),
       };
       linha.qtd += i.qtd;
       linha.custoTotal += custo;
@@ -138,7 +141,7 @@ export function analisar({ sessoes, produtos = [], desconhecidos = [], estoqueMa
 
     if (temReferenciaOnepet && Math.abs(diffQtd) > 1e-9) {
       comparacao.push({
-        sku, contado: !!contado, descricao: (contado && contado.descricao) || (info && info.descricao) || '',
+        sku, contado: !!contado, codigoRepetido: !!(info && info.codigoRepetido), descricao: (contado && contado.descricao) || (info && info.descricao) || '',
         grupoLinha: (info && info.grupoLinha) || '', qtdContada, qtdSistema, diffQtd, custoUnit, diffValor,
         setores: contado ? textoSetores(contado.setores) : '—',
       });
@@ -163,8 +166,9 @@ export function analisar({ sessoes, produtos = [], desconhecidos = [], estoqueMa
     comparacao,
     semCusto: contados.filter((l) => l.semCusto).sort((a, b) => compararSku(a.sku, b.sku)),
     semVenda: contados.filter((l) => l.semVenda).sort((a, b) => compararSku(a.sku, b.sku)),
+    codigoRepetido: contados.filter((l) => l.codigoRepetido).sort((a, b) => compararSku(a.sku, b.sku)),
     desconhecidos: { lista: listaDesconhecidos, distintos: listaDesconhecidos.length, unidades: listaDesconhecidos.reduce((a, d) => a + d.qtd, 0) },
-    listaOnepet: contados.slice().sort((a, b) => compararSku(a.sku, b.sku)).map((l) => ({ sku: l.sku, descricao: l.descricao, qtd: l.qtd })),
+    listaOnepet: contados.slice().sort((a, b) => compararSku(a.sku, b.sku)).map((l) => ({ sku: l.sku, descricao: l.descricao, qtd: l.qtd, codigoRepetido: l.codigoRepetido })),
     parcial: sessoes.some((s) => s.status && s.status !== 'finalizada'),
   };
 }
@@ -218,6 +222,10 @@ export function textoResumo(r, { sessoes = 0, fonte = '' } = {}) {
   if (r.semCusto.length) {
     linhas.push('', 'ITENS CONTADOS SEM CUSTO (não entram no valor)');
     r.semCusto.forEach((l) => linhas.push(`- SKU ${l.sku} ${l.descricao} (${formatarQtd(l.qtd)} un.)`));
+  }
+  if (r.codigoRepetido.length) {
+    linhas.push('', 'CÓDIGO DE BARRAS REPETIDO NO CADASTRO (revisar antes de lançar)');
+    r.codigoRepetido.forEach((l) => linhas.push(`- SKU ${l.sku} ${l.descricao} (${formatarQtd(l.qtd)} un.)`));
   }
   return linhas.join('\n');
 }

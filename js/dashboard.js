@@ -1,7 +1,7 @@
 // Gerado automaticamente a partir de js/src/dashboard.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "cb12797";
+  var BUILD = "cf3dbf2";
 
   // js/src/swRegistro.js
   var URL_PUBLICADA = "https://maubitar.github.io/coleta-bip-a-bip/";
@@ -90,30 +90,10 @@
     });
   });
 
-  // js/src/util.js
-  function carimboArquivo(data = /* @__PURE__ */ new Date()) {
-    const p = (n) => String(n).padStart(2, "0");
-    return data.getFullYear().toString() + p(data.getMonth() + 1) + p(data.getDate()) + "_" + p(data.getHours()) + p(data.getMinutes()) + p(data.getSeconds());
-  }
-  function formatarDataHora(iso) {
-    if (!iso) return "—";
-    const d = new Date(iso);
-    const p = (n) => String(n).padStart(2, "0");
-    return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
-  }
-  function baixarArquivo(nome, conteudo, tipo = "text/csv;charset=utf-8") {
-    const blob = new Blob(["\uFEFF" + conteudo], { type: tipo });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = nome;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 1e4);
-  }
-  function formatarMoeda(valor) {
-    return (Number(valor) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  // js/src/leitura.js
+  var INVISIVEIS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00AD\u200B-\u200F\u2028-\u202E\u2060-\u2064\uFEFF]/g;
+  function chaveTexto(valor) {
+    return String(valor ?? "").replace(INVISIVEIS, "").normalize("NFD").replace(/[\u0300-\u036F]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
   }
 
   // js/src/db.js
@@ -323,10 +303,39 @@
     iniciar();
   }
 
+  // js/src/util.js
+  function carimboArquivo(data = /* @__PURE__ */ new Date()) {
+    const p = (n) => String(n).padStart(2, "0");
+    return data.getFullYear().toString() + p(data.getMonth() + 1) + p(data.getDate()) + "_" + p(data.getHours()) + p(data.getMinutes()) + p(data.getSeconds());
+  }
+  function formatarDataHora(iso) {
+    if (!iso) return "—";
+    const d = new Date(iso);
+    const p = (n) => String(n).padStart(2, "0");
+    return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  }
+  function baixarArquivo(nome, conteudo, tipo = "text/csv;charset=utf-8") {
+    const blob = new Blob(["\uFEFF" + conteudo], { type: tipo });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = nome;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1e4);
+  }
+  function escapar(texto) {
+    return String(texto ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  function formatarMoeda(valor) {
+    return (Number(valor) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  }
+
   // js/src/analise.js
   var formatarQtd = (n) => (Number(n) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
   var formatarPct = (n) => `${(Number(n) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
-  var compararSku = (a, b) => String(a).localeCompare(String(b), "pt-BR", { numeric: true });
+  var compararSku = (a, b) => chaveTexto(a).localeCompare(chaveTexto(b), "pt-BR", { numeric: true });
   function mapaBase(produtos2) {
     const base = /* @__PURE__ */ new Map();
     produtos2.forEach((p) => {
@@ -338,18 +347,20 @@
         subGrupo: p.subGrupo || "",
         custo: p.custo || 0,
         venda: p.venda || 0,
-        estoque: p.estoque || 0
+        estoque: p.estoque || 0,
+        codigoRepetido: !!p.codigoRepetido
       });
     });
     return base;
   }
   function acumular(mapa, nome, item) {
-    const linha = mapa.get(nome) || { nome, unidades: 0, custo: 0, venda: 0, margem: 0 };
+    const chave = chaveTexto(nome);
+    const linha = mapa.get(chave) || { nome, unidades: 0, custo: 0, venda: 0, margem: 0 };
     linha.unidades += item.qtd;
     linha.custo += item.custo;
     linha.venda += item.venda;
     linha.margem += item.margem;
-    mapa.set(nome, linha);
+    mapa.set(chave, linha);
   }
   var porValor = (mapa) => [...mapa.values()].sort((a, b) => b.custo - a.custo || compararSku(a.nome, b.nome));
   function analisar({ sessoes, produtos: produtos2 = [], desconhecidos = [], estoqueManual = null }) {
@@ -381,6 +392,7 @@
           descricao: info && info.descricao || i.descricao || "",
           grupoLinha: info && info.grupoLinha || "",
           naBase: !!info,
+          codigoRepetido: !!(info && info.codigoRepetido),
           qtd: 0,
           custoTotal: 0,
           vendaTotal: 0,
@@ -457,6 +469,7 @@
         comparacao.push({
           sku,
           contado: !!contado,
+          codigoRepetido: !!(info && info.codigoRepetido),
           descricao: contado && contado.descricao || info && info.descricao || "",
           grupoLinha: info && info.grupoLinha || "",
           qtdContada,
@@ -485,8 +498,9 @@
       comparacao,
       semCusto: contados.filter((l) => l.semCusto).sort((a, b) => compararSku(a.sku, b.sku)),
       semVenda: contados.filter((l) => l.semVenda).sort((a, b) => compararSku(a.sku, b.sku)),
+      codigoRepetido: contados.filter((l) => l.codigoRepetido).sort((a, b) => compararSku(a.sku, b.sku)),
       desconhecidos: { lista: listaDesconhecidos, distintos: listaDesconhecidos.length, unidades: listaDesconhecidos.reduce((a, d) => a + d.qtd, 0) },
-      listaOnepet: contados.slice().sort((a, b) => compararSku(a.sku, b.sku)).map((l) => ({ sku: l.sku, descricao: l.descricao, qtd: l.qtd })),
+      listaOnepet: contados.slice().sort((a, b) => compararSku(a.sku, b.sku)).map((l) => ({ sku: l.sku, descricao: l.descricao, qtd: l.qtd, codigoRepetido: l.codigoRepetido })),
       parcial: sessoes.some((s) => s.status && s.status !== "finalizada")
     };
   }
@@ -535,6 +549,10 @@
       linhas.push("", "ITENS CONTADOS SEM CUSTO (não entram no valor)");
       r.semCusto.forEach((l) => linhas.push(`- SKU ${l.sku} ${l.descricao} (${formatarQtd(l.qtd)} un.)`));
     }
+    if (r.codigoRepetido.length) {
+      linhas.push("", "CÓDIGO DE BARRAS REPETIDO NO CADASTRO (revisar antes de lançar)");
+      r.codigoRepetido.forEach((l) => linhas.push(`- SKU ${l.sku} ${l.descricao} (${formatarQtd(l.qtd)} un.)`));
+    }
     return linhas.join("\n");
   }
 
@@ -580,7 +598,8 @@
   async function obterConsolidacao() {
     const c = await getConfig(CHAVE_CONSOLIDACAO, null);
     if (!c) return null;
-    return { ...c, estoqueManual: c.estoqueManual ? new Map(c.estoqueManual) : null };
+    const sessoes = c.sessoes.map((s) => ({ ...s, itens: s.itens.map((i) => ({ sku: i.sku, qtd: i.qtd })) }));
+    return { ...c, sessoes, estoqueManual: c.estoqueManual ? new Map(c.estoqueManual) : null };
   }
 
   // js/src/statusBase.js
@@ -630,7 +649,7 @@
   var MAX_PRIORIDADE_TELA = 500;
   var MAX_PRIORIDADE_IMPRESSAO = 50;
   var $ = (id) => document.getElementById(id);
-  var esc = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  var selo = (l) => l.codigoRepetido ? ' <span class="selo-repetido">código repetido</span>' : "";
   var produtos = [];
   var sessoesDispositivo = [];
   var consolidacao = null;
@@ -666,8 +685,8 @@
     }
     $("listaSessoes").innerHTML = sessoesDispositivo.map((s) => `
     <label class="opcao">
-      <input type="checkbox" data-sessao="${esc(s.id)}" ${desmarcadas.has(s.id) ? "" : "checked"}>
-      <span><span class="pill ${esc(s.status)}">${esc(s.status)}</span> <b>${esc(s.setor)}</b> — ${esc(s.operador)} · ${formatarDataHora(s.inicio)}</span>
+      <input type="checkbox" data-sessao="${escapar(s.id)}" ${desmarcadas.has(s.id) ? "" : "checked"}>
+      <span><span class="pill ${escapar(s.status)}">${escapar(s.status)}</span> <b>${escapar(s.setor)}</b> — ${escapar(s.operador)} · ${formatarDataHora(s.inicio)}</span>
     </label>`).join("") || '<p style="color:var(--text-dim)">Nenhuma sessão neste computador.</p>';
     $("listaSessoes").querySelectorAll("[data-sessao]").forEach((el) => {
       el.addEventListener("change", () => {
@@ -680,7 +699,7 @@
   var tabela = (id, linhas, colunas, vazio = "Sem dados.") => {
     $(id).innerHTML = linhas.join("") || `<tr><td colspan="${colunas}" style="color:var(--text-dim)">${vazio}</td></tr>`;
   };
-  var linhaValor = (l, classe = "") => `<tr class="${classe}"><td>${esc(l.nome)}</td><td>${formatarQtd(l.unidades)}</td><td>${formatarMoeda(l.custo)}</td><td>${formatarMoeda(l.venda)}</td><td>${formatarMoeda(l.margem)}</td></tr>`;
+  var linhaValor = (l, classe = "") => `<tr class="${classe}"><td>${escapar(l.nome)}</td><td>${formatarQtd(l.unidades)}</td><td>${formatarMoeda(l.custo)}</td><td>${formatarMoeda(l.venda)}</td><td>${formatarMoeda(l.margem)}</td></tr>`;
   var blocoNumeros = (pares) => `<div class="numeros">${pares.map(([rotulo, valor]) => `<div><div class="rotulo">${rotulo}</div><div class="valor">${valor}</div></div>`).join("")}</div>`;
   async function renderizar() {
     renderizarFonte();
@@ -728,15 +747,17 @@
     tabela("tSetor", r.porSetor.length ? [...r.porSetor.map((l) => linhaValor(l)), linhaValor(total, "linha-total")] : [], 5);
     tabela("tGrupo", r.porGrupo.map((l) => linhaValor(l)), 5);
     tabela("tSubGrupo", r.porSubGrupo.map((l) => linhaValor(l)), 5);
-    tabela("tTop", r.top20.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.sku)}</td><td>${esc(l.descricao)}</td><td>${formatarQtd(l.qtd)}</td><td>${formatarMoeda(l.custoUnit)}</td><td>${formatarMoeda(l.custoTotal)}</td></tr>`), 6);
+    tabela("tTop", r.top20.map((l, i) => `<tr><td>${i + 1}</td><td>${escapar(l.sku)}</td><td>${escapar(l.descricao)}</td><td>${formatarQtd(l.qtd)}</td><td>${formatarMoeda(l.custoUnit)}</td><td>${formatarMoeda(l.custoTotal)}</td></tr>`), 6);
     renderizarPrioridade();
     const semPreco = [...new Map([...r.semCusto, ...r.semVenda].map((l) => [l.sku, l])).values()];
-    tabela("tSemPreco", semPreco.map((l) => `<tr><td>${esc(l.sku)}</td><td>${esc(l.descricao)}</td><td>${formatarQtd(l.qtd)}</td><td>${[l.semCusto ? "custo" : "", l.semVenda ? "preço de venda" : ""].filter(Boolean).join(" e ")}</td></tr>`), 4, "Todos os itens contados têm custo e preço de venda.");
+    tabela("tSemPreco", semPreco.map((l) => `<tr><td>${escapar(l.sku)}</td><td>${escapar(l.descricao)}</td><td>${formatarQtd(l.qtd)}</td><td>${[l.semCusto ? "custo" : "", l.semVenda ? "preço de venda" : ""].filter(Boolean).join(" e ")}</td></tr>`), 4, "Todos os itens contados têm custo e preço de venda.");
     $("resumoDesconhecidos").textContent = `${r.desconhecidos.distintos} código(s) diferentes, ${formatarQtd(r.desconhecidos.unidades)} unidade(s). Ficam fora do valor.`;
-    tabela("tDesconhecidos", r.desconhecidos.lista.map((d) => `<tr><td>${esc(d.ean)}</td><td>${formatarQtd(d.qtd)}</td></tr>`), 2, "Nenhum desconhecido.");
+    tabela("tDesconhecidos", r.desconhecidos.lista.map((d) => `<tr><td>${escapar(d.ean)}</td><td>${formatarQtd(d.qtd)}</td></tr>`), 2, "Nenhum desconhecido.");
+    $("cardRepetidos").classList.toggle("hidden", !r.codigoRepetido.length);
+    tabela("tRepetidos", r.codigoRepetido.map((l) => `<tr><td>${escapar(l.sku)}</td><td>${escapar(l.descricao)}</td><td>${formatarQtd(l.qtd)}</td></tr>`), 3);
     $("textoResumo").value = textoResumo(r, contexto);
     $("notaLancar").textContent = `${r.listaOnepet.length} SKU(s), quantidade final somando todos os setores.${r.parcial ? " ATENÇÃO: a contagem ainda não terminou — não lance estes números no Onepet." : ""}`;
-    tabela("tLancar", r.listaOnepet.map((l) => `<tr><td>${esc(l.sku)}</td><td><b>${formatarQtd(l.qtd)}</b></td><td>${esc(l.descricao)}</td></tr>`), 3);
+    tabela("tLancar", r.listaOnepet.map((l) => `<tr><td>${escapar(l.sku)}</td><td><b>${formatarQtd(l.qtd)}</b></td><td>${escapar(l.descricao)}${selo(l)}</td></tr>`), 3);
   }
   function renderizarPrioridade() {
     if (!resultado.onepet.disponivel) {
@@ -745,7 +766,7 @@
       return;
     }
     const linhas = prioridades(resultado, { incluirNaoContados: $("checkNaoContados").checked });
-    tabela("tPrioridade", linhas.slice(0, MAX_PRIORIDADE_TELA).map((l, i) => `<tr class="${i >= MAX_PRIORIDADE_IMPRESSAO ? "nao-imprimir" : ""}"><td>${esc(l.sku)}</td><td>${esc(l.descricao)}</td><td>${formatarQtd(l.qtdContada)}</td><td>${formatarQtd(l.qtdSistema)}</td><td>${l.diffQtd > 0 ? "+" : ""}${formatarQtd(l.diffQtd)}</td><td><b>${formatarMoeda(l.diffValor)}</b></td><td>${esc(l.setores)}</td></tr>`), 7, "Os itens contados batem com o Onepet.");
+    tabela("tPrioridade", linhas.slice(0, MAX_PRIORIDADE_TELA).map((l, i) => `<tr class="${i >= MAX_PRIORIDADE_IMPRESSAO ? "nao-imprimir" : ""}"><td>${escapar(l.sku)}</td><td>${escapar(l.descricao)}${selo(l)}</td><td>${formatarQtd(l.qtdContada)}</td><td>${formatarQtd(l.qtdSistema)}</td><td>${l.diffQtd > 0 ? "+" : ""}${formatarQtd(l.diffQtd)}</td><td><b>${formatarMoeda(l.diffValor)}</b></td><td>${escapar(l.setores)}</td></tr>`), 7, "Os itens contados batem com o Onepet.");
     $("notaPrioridade").textContent = linhas.length > MAX_PRIORIDADE_IMPRESSAO ? `${linhas.length} itens no total. A impressão/PDF leva os ${MAX_PRIORIDADE_IMPRESSAO} de maior impacto; o CSV leva todos.` : "";
   }
   var campo = (v) => {
@@ -804,6 +825,8 @@
     r.semCusto.forEach((d) => l.push([d.sku, d.descricao, d.qtd]));
     l.push([], ["CONTADOS SEM PREÇO DE VENDA"], ["SKU", "Descrição", "Qtd"]);
     r.semVenda.forEach((d) => l.push([d.sku, d.descricao, d.qtd]));
+    l.push([], ["CÓDIGO REPETIDO NO CADASTRO"], ["SKU", "Descrição", "Qtd"]);
+    r.codigoRepetido.forEach((d) => l.push([d.sku, d.descricao, d.qtd]));
     l.push([], ["DESCONHECIDOS (fora do valor)"], ["EAN", "Qtd"]);
     r.desconhecidos.lista.forEach((d) => l.push([d.ean, d.qtd]));
     l.push([], ["TODOS OS SKUS CONTADOS"], ["SKU", "Descrição", "Qtd", "A custo", "A venda", "Setor"]);
@@ -830,7 +853,7 @@
       toast("Nada para exportar.", "aviso");
       return;
     }
-    const csv = paraCSV([["sku", "quantidade", "descricao"], ...resultado.listaOnepet.map((d) => [d.sku, d.qtd, d.descricao])]);
+    const csv = paraCSV([["sku", "quantidade", "descricao", "observacao"], ...resultado.listaOnepet.map((d) => [d.sku, d.qtd, d.descricao, d.codigoRepetido ? "codigo repetido - revisar" : ""])]);
     baixarArquivo(`LANCAR_NO_ONEPET_${resultado.parcial ? "PARCIAL_" : ""}${carimboArquivo()}.csv`, csv);
   });
   $("btnCopiarResumo").addEventListener("click", async () => {

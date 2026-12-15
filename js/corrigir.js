@@ -1,7 +1,7 @@
 // Gerado automaticamente a partir de js/src/corrigir.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "cb12797";
+  var BUILD = "cf3dbf2";
 
   // js/src/swRegistro.js
   var URL_PUBLICADA = "https://maubitar.github.io/coleta-bip-a-bip/";
@@ -90,27 +90,21 @@
     });
   });
 
-  // js/src/util.js
-  function carimboArquivo(data = /* @__PURE__ */ new Date()) {
-    const p = (n) => String(n).padStart(2, "0");
-    return data.getFullYear().toString() + p(data.getMonth() + 1) + p(data.getDate()) + "_" + p(data.getHours()) + p(data.getMinutes()) + p(data.getSeconds());
+  // js/src/leitura.js
+  var INVISIVEIS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00AD\u200B-\u200F\u2028-\u202E\u2060-\u2064\uFEFF]/g;
+  function chaveTexto(valor) {
+    return String(valor ?? "").replace(INVISIVEIS, "").normalize("NFD").replace(/[\u0300-\u036F]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
   }
-  function formatarDataHora(iso) {
-    if (!iso) return "—";
-    const d = new Date(iso);
-    const p = (n) => String(n).padStart(2, "0");
-    return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  function limparCodigo(valor) {
+    let s = String(valor ?? "").replace(INVISIVEIS, "").replace(/\s+/g, "");
+    s = s.replace(/^=(?=")/, "");
+    s = s.replace(/["“”]/g, "").replace(/^['’‘`´]+/, "");
+    return s.toUpperCase();
   }
-  function baixarArquivo(nome, conteudo, tipo = "text/csv;charset=utf-8") {
-    const blob = new Blob(["\uFEFF" + conteudo], { type: tipo });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = nome;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 1e4);
+  function variacoesDeCodigo(codigo) {
+    if (/^0\d{12}$/.test(codigo)) return [codigo.slice(1)];
+    if (/^\d{12}$/.test(codigo)) return ["0" + codigo];
+    return [];
   }
 
   // js/src/db.js
@@ -201,7 +195,7 @@
     const db = await abrirDB();
     return tx(db, ["correcoes"], "readwrite", async (t) => {
       const registro2 = {
-        ean: String(ean).trim(),
+        ean: limparCodigo(ean),
         sku: String(sku).trim(),
         descricao: descricao || "",
         data_correcao: (/* @__PURE__ */ new Date()).toISOString(),
@@ -218,26 +212,65 @@
       return todas.sort((a, b) => new Date(b.data_correcao) - new Date(a.data_correcao));
     });
   }
+  async function procurarCodigo(t, codigo) {
+    const direto = await reqProm(t.objectStore("produtos").get(codigo));
+    if (direto) return { ...direto, viaCorrecao: false };
+    const correcao = await reqProm(t.objectStore("correcoes").get(codigo));
+    if (!correcao) return null;
+    const porSku = await reqProm(t.objectStore("produtos").index("sku").getAll(IDBKeyRange.only(correcao.sku)));
+    const atual = porSku[0];
+    return {
+      ean: codigo,
+      sku: correcao.sku,
+      descricao: atual ? atual.descricao : correcao.descricao,
+      custo: atual ? atual.custo : 0,
+      venda: atual ? atual.venda : 0,
+      codigoRepetido: atual ? atual.codigoRepetido : false,
+      viaCorrecao: true
+    };
+  }
+  async function resolverEan(t, bruto) {
+    const codigo = limparCodigo(bruto);
+    const original = String(bruto).trim();
+    const exato = await procurarCodigo(t, codigo) || (original !== codigo ? await procurarCodigo(t, original) : null);
+    if (exato) return exato;
+    const achados = [];
+    for (const variacao of variacoesDeCodigo(codigo)) {
+      const r = await procurarCodigo(t, variacao);
+      if (r) achados.push(r);
+    }
+    if (new Set(achados.map((r) => r.sku)).size !== 1 || achados.some((r) => r.eanRepetido)) return null;
+    return { ...achados[0], viaVariacao: true };
+  }
   async function buscarProdutoPorEanComCorrecao(ean) {
     const db = await abrirDB();
-    const eanLimpo = String(ean).trim();
-    return tx(db, ["produtos", "correcoes"], "readonly", async (t) => {
-      const direto = await reqProm(t.objectStore("produtos").get(eanLimpo));
-      if (direto) return { ...direto, viaCorrecao: false };
-      const correcao = await reqProm(t.objectStore("correcoes").get(eanLimpo));
-      if (!correcao) return null;
-      const idx = t.objectStore("produtos").index("sku");
-      const porSku = await reqProm(idx.getAll(IDBKeyRange.only(correcao.sku)));
-      const produtoAtual = porSku[0];
-      return {
-        ean: eanLimpo,
-        sku: correcao.sku,
-        descricao: produtoAtual ? produtoAtual.descricao : correcao.descricao,
-        custo: produtoAtual ? produtoAtual.custo : 0,
-        venda: produtoAtual ? produtoAtual.venda : 0,
-        viaCorrecao: true
-      };
-    });
+    return tx(db, ["produtos", "correcoes"], "readonly", (t) => resolverEan(t, ean));
+  }
+
+  // js/src/util.js
+  function carimboArquivo(data = /* @__PURE__ */ new Date()) {
+    const p = (n) => String(n).padStart(2, "0");
+    return data.getFullYear().toString() + p(data.getMonth() + 1) + p(data.getDate()) + "_" + p(data.getHours()) + p(data.getMinutes()) + p(data.getSeconds());
+  }
+  function formatarDataHora(iso) {
+    if (!iso) return "—";
+    const d = new Date(iso);
+    const p = (n) => String(n).padStart(2, "0");
+    return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  }
+  function baixarArquivo(nome, conteudo, tipo = "text/csv;charset=utf-8") {
+    const blob = new Blob(["\uFEFF" + conteudo], { type: tipo });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = nome;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1e4);
+  }
+  function escapar(texto) {
+    return String(texto ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
 
   // js/src/csv.js
@@ -442,7 +475,7 @@
   inputEan.addEventListener("keydown", async (ev) => {
     if (ev.key !== "Enter") return;
     ev.preventDefault();
-    const ean = inputEan.value.trim();
+    const ean = limparCodigo(inputEan.value);
     if (!ean) return;
     await consultarEan(ean);
   });
@@ -453,13 +486,13 @@
       const origem = produto.viaCorrecao ? "via correção já cadastrada" : "na base original";
       resultadoBusca.innerHTML = `
       <div class="card" style="border-color:var(--accent)">
-        ✓ EAN <b>${ean}</b> já resolve para <b>SKU ${produto.sku}</b> — ${produto.descricao || "(sem descrição)"} (${origem}).
+        ✓ EAN <b>${escapar(ean)}</b> já resolve para <b>SKU ${escapar(produto.sku)}</b> — ${escapar(produto.descricao || "(sem descrição)")} (${origem}).
         <div style="margin-top:0.6em"><button id="btnCorrigirMesmoAssim" class="ghost">Não é esse o produto certo? Corrigir manualmente</button></div>
       </div>`;
       document.getElementById("btnCorrigirMesmoAssim").addEventListener("click", () => abrirBusca());
       cardBusca.classList.add("hidden");
     } else {
-      resultadoBusca.innerHTML = `<div class="card" style="border-color:var(--warn)">⚠ EAN <b>${ean}</b> não encontrado — nem na base original, nem em correções já feitas. Busque o produto certo abaixo.</div>`;
+      resultadoBusca.innerHTML = `<div class="card" style="border-color:var(--warn)">⚠ EAN <b>${escapar(ean)}</b> não encontrado — nem na base original, nem em correções já feitas. Busque o produto certo abaixo.</div>`;
       abrirBusca();
     }
   }
@@ -469,14 +502,15 @@
     inputBuscaProduto.focus();
     renderizarResultadosBusca("");
   }
-  inputBuscaProduto.addEventListener("input", () => renderizarResultadosBusca(inputBuscaProduto.value.trim().toLowerCase()));
+  inputBuscaProduto.addEventListener("input", () => renderizarResultadosBusca(chaveTexto(inputBuscaProduto.value)));
   function renderizarResultadosBusca(termo) {
     const tbody = document.getElementById("tabelaBuscaProduto");
-    const filtrados = termo ? todosProdutos.filter((p) => p.sku.toLowerCase().includes(termo) || (p.descricao || "").toLowerCase().includes(termo)) : todosProdutos.slice(0, 50);
+    const porSku = [...new Map(todosProdutos.map((p) => [p.sku, p])).values()];
+    const filtrados = termo ? porSku.filter((p) => chaveTexto(p.sku).includes(termo) || chaveTexto(p.descricao).includes(termo)) : porSku.slice(0, 50);
     tbody.innerHTML = filtrados.slice(0, 50).map((p) => `
     <tr>
-      <td>${p.sku}</td><td>${p.descricao || ""}</td>
-      <td><button data-sku="${p.sku}" class="primary">Selecionar</button></td>
+      <td>${escapar(p.sku)}</td><td>${escapar(p.descricao)}</td>
+      <td><button data-sku="${escapar(p.sku)}" class="primary">Selecionar</button></td>
     </tr>
   `).join("") || '<tr><td colspan="3" style="color:var(--text-dim)">Nenhum produto encontrado.</td></tr>';
     tbody.querySelectorAll("[data-sku]").forEach((btn) => {
@@ -506,8 +540,8 @@
     const correcoes = await listarCorrecoes();
     document.getElementById("tabelaCorrecoes").innerHTML = correcoes.map((c) => `
     <tr>
-      <td>${c.ean}</td><td>${c.sku}</td><td>${c.descricao || ""}</td>
-      <td>${formatarDataHora(c.data_correcao)}</td><td>${c.operador}</td>
+      <td>${escapar(c.ean)}</td><td>${escapar(c.sku)}</td><td>${escapar(c.descricao)}</td>
+      <td>${formatarDataHora(c.data_correcao)}</td><td>${escapar(c.operador)}</td>
     </tr>
   `).join("") || '<tr><td colspan="5" style="color:var(--text-dim)">Nenhuma correção feita ainda.</td></tr>';
   }

@@ -74,7 +74,7 @@ export function criarZip(arquivos) {
   return new Blob([...localParts, cdBytes, eocd], { type: 'application/zip' });
 }
 
-// Lê um .zip gerado no formato STORE (sem compressão) e retorna [{ nome, texto }].
+// Lê um .zip gerado no formato STORE (sem compressão) e retorna [{ nome, bytes }].
 // Se encontrar um método de compressão diferente de STORE, lança erro explicativo.
 export async function lerZip(arrayBuffer) {
   const bytes = new Uint8Array(arrayBuffer);
@@ -113,7 +113,7 @@ export async function lerZip(arrayBuffer) {
     const dadosInicio = localHeaderOffset + 30 + localNomeLen + localExtraLen;
     const dados = bytes.slice(dadosInicio, dadosInicio + tamanhoOriginal);
 
-    resultado.push({ nome, texto: dec.decode(dados) });
+    resultado.push({ nome, bytes: dados });
     cdOffset += 46 + nomeLen + extraLen + comentarioLen;
   }
 

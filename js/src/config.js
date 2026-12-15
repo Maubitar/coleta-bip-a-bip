@@ -1,8 +1,8 @@
 import './swRegistro.js';
 import { importarProdutos, contarProdutos, obterTodosProdutos, getConfig, setConfig } from './db.js';
-import { parseCSV, lerArquivoComoTexto } from './csv.js';
-import { nomeDispositivoPadrao, formatarDataHora } from './util.js';
-import { toast, confirmar } from './ui.js';
+import { decodificar, lerTabela, nomeSeparador } from './leitura.js';
+import { nomeDispositivoPadrao, formatarDataHora, formatarMoeda, escapar as esc } from './util.js';
+import { toast, abrirModal } from './ui.js';
 import { exportarBackupAgora } from './backup.js';
 import { senhaGerenteConfigurada, definirSenhaGerente, verificarSenhaGerente } from './auth.js';
 import { normalizarBaseProdutos } from './baseProdutos.js';
@@ -11,31 +11,82 @@ import { montarGateSenha } from './authGate.js';
 
 const CHAVE_DISPOSITIVO_LS = 'bipabip_maquina_id';
 
+const n = (v) => Number(v || 0).toLocaleString('pt-BR');
+const preco = (v, falta) => (v > 0 ? formatarMoeda(v) : falta);
+
+function tabelaAmostra(amostra) {
+  if (!amostra || !amostra.length) return '';
+  return '<h3>Cinco linhas lidas — confira se batem com o Onepet</h3><div class="tabela-scroll"><table><thead><tr><th>SKU</th><th>Código de barras</th><th>Nome</th><th class="num">Custo</th><th class="num">Venda</th></tr></thead><tbody>' +
+    amostra.map((a) => `<tr><td>${esc(a.sku)}</td><td>${esc(a.ean)}</td><td>${esc(a.nome)}</td><td class="num">${preco(a.custo, 'sem custo')}</td><td class="num">${preco(a.venda, 'sem venda')}</td></tr>`).join('') +
+    '</tbody></table></div>';
+}
+
+const lista = (titulo, itens, linha) => (itens && itens.length
+  ? `<details><summary>${titulo} (${n(itens.length)})</summary><ul class="lista-detalhe">${itens.map((i) => `<li>${linha(i)}</li>`).join('')}</ul></details>`
+  : '');
+
+// Avisos que pedem ação — os mesmos antes de confirmar e no resumo depois de importar.
+function avisosImportacao(r) {
+  let html = '';
+  if (r.notacaoCientifica && r.notacaoCientifica.length) {
+    html += `<div class="aviso-base erro">${n(r.notacaoCientifica.length)} produto(s) RECUSADO(S): o código está em notação científica (ex.: 7,89E+12).<small>Isso acontece quando o arquivo é aberto e salvo no Excel — os últimos dígitos se perdem. Exporte de novo do Onepet e importe o arquivo sem abrir no Excel.</small></div>`;
+  }
+  const outros = [...(r.avisos || [])];
+  if (r.colunasAusentes && r.colunasAusentes.length) outros.push(`O arquivo não tem a(s) coluna(s) ${r.colunasAusentes.join(' e ')}.`);
+  const outrasPuladas = (r.puladas || []).length - (r.notacaoCientifica || []).length;
+  if (outrasPuladas > 0) outros.push(`${n(outrasPuladas)} linha(s) não puderam ser lidas — veja os motivos abaixo.`);
+  if (r.ilegiveis && r.ilegiveis.length) outros.push(`${n(r.ilegiveis.length)} valor(es) ilegível(is) ficaram em branco ("sem custo"/"sem venda").`);
+  if (outros.length) html += `<div class="aviso-base atencao">${outros.map(esc).join('<br>')}</div>`;
+  return html;
+}
+
+function conferencia(r) {
+  if (r.linhasNoArquivo === undefined) return '';
+  const partes = [[r.totalSkus, 'produtos importados']];
+  if (r.inativosIgnorados) partes.push([r.inativosIgnorados, 'inativos']);
+  if (r.puladas.length) partes.push([r.puladas.length, 'linhas não lidas']);
+  if (r.skusRepetidos.length) partes.push([r.skusRepetidos.length, 'linhas de SKU repetido']);
+  if (r.linhasExtras) partes.push([r.linhasExtras, 'linhas com outro código do mesmo SKU']);
+  const soma = partes.reduce((a, [v]) => a + v, 0);
+  const fecha = soma === r.linhasNoArquivo;
+  return `<div class="aviso-base ${fecha ? 'ok' : 'erro'}">Linhas de produto no arquivo: ${n(r.linhasNoArquivo)} = ${partes.map(([v, t]) => `${n(v)} ${t}`).join(' + ')}` +
+    `${fecha ? '' : ` <small>A soma dá ${n(soma)} — há diferença sem explicação.</small>`}` +
+    `${r.linhasVazias ? `<small>${n(r.linhasVazias)} linha(s) em branco ignorada(s).</small>` : ''}</div>`;
+}
+
+function detalhesImportacao(r) {
+  return lista('Linhas não lidas', r.puladas, (p) => `Linha ${p.linha}: ${esc(p.motivo)} <small>${esc(p.trecho)}</small>`) +
+    lista('Códigos de barras repetidos em mais de um produto', r.eansRepetidos, (e) => (typeof e === 'string'
+      ? esc(e)
+      : `<b>${esc(e.ean)}</b> — ficou com o primeiro: ${e.produtos.map((p) => `SKU ${esc(p.sku)} ${esc(p.nome)}`).join(' | ')}`)) +
+    lista('SKU repetido no arquivo (valem os dados da primeira linha)', r.skusRepetidos, (s) => `Linha ${s.linha}: SKU ${esc(s.sku)} ${esc(s.nome)}`) +
+    lista('Estoque negativo no Onepet (mantido)', r.negativos, (s) => `SKU ${esc(s.sku)} ${esc(s.nome)}: ${n(s.estoque)}`) +
+    lista('Valores ilegíveis', r.ilegiveis, (s) => `Linha ${s.linha}: ${esc(s.coluna)} "${esc(s.texto)}" — SKU ${esc(s.sku)} ${esc(s.nome)}`);
+}
+
 async function renderizarBase() {
   await renderizarStatusBase([document.getElementById('statusBaseAtual')]);
   const info = await getConfig('baseImportInfo', null);
   const el = document.getElementById('resumoImportacao');
   el.classList.toggle('hidden', !info || (await contarProdutos()) === 0);
   if (!info) return;
-  const n = (v) => Number(v || 0).toLocaleString('pt-BR');
   const linhas = [
     ['Total de SKUs', info.totalSkus],
     ['Com custo', info.comCusto],
     ['Com preço de venda', info.comVenda],
-    ['Sem custo', info.semCusto],
-    ['Sem preço de venda', info.semVenda],
+    ['Sem custo (vazio ou zero)', info.semCusto],
+    ['Sem preço de venda (vazio ou zero)', info.semVenda],
     ['Inativos ignorados', info.inativosIgnorados],
     ['Códigos de barras (total)', info.totalEans],
     ['Códigos alternativos (EAN 2 a 4)', info.eansAlternativos],
+    ['Códigos de barras repetidos', (info.eansRepetidos || []).length],
+    ['Produtos sem código de barras que bipe', info.semCodigo],
   ];
-  if (info.semSkuIgnorados) linhas.push(['Linhas sem código interno ou EAN (ignoradas)', info.semSkuIgnorados]);
-  if (info.semCodigo) linhas.push(['Produtos sem código de barras que bipe', info.semCodigo]);
-  let html = `<h3>Resumo da última importação</h3><p style="color:var(--text-dim)">${formatarDataHora(info.em)} — ${info.arquivo}</p>` +
-    '<table class="tabela-resumo"><tbody>' + linhas.map(([r, v]) => `<tr><td>${r}</td><td><b>${n(v)}</b></td></tr>`).join('') + '</tbody></table>';
-  if (info.eansRepetidos && info.eansRepetidos.length) {
-    html += `<p style="color:var(--warn);margin-top:0.8em">${info.eansRepetidos.length} código(s) de barras aparecem em mais de um produto no Onepet: ${info.eansRepetidos.join(', ')}. Vale a pena conferir o cadastro.</p>`;
-  }
-  el.innerHTML = html;
+  const leitura = info.codificacao ? ` · ${esc(info.codificacao)}, separado por ${esc(nomeSeparador(info.separador))}` : '';
+  el.innerHTML = `<h3>Resumo da última importação</h3><p style="color:var(--text-dim)">${formatarDataHora(info.em)} — ${esc(info.arquivo)}${leitura}</p>` +
+    avisosImportacao(info) + conferencia(info) +
+    '<table class="tabela-resumo"><tbody>' + linhas.map(([r, v]) => `<tr><td>${r}</td><td class="num"><b>${n(v)}</b></td></tr>`).join('') + '</tbody></table>' +
+    tabelaAmostra(info.amostra) + detalhesImportacao(info);
 }
 
 async function iniciar() {
@@ -91,41 +142,67 @@ document.getElementById('btnSalvarSenhaConfig').addEventListener('click', async 
   toast('Senha do Gerente salva.', '');
 });
 
-document.getElementById('inputBaseProdutos').addEventListener('change', async (ev) => {
-  const file = ev.target.files[0];
-  if (!file) return;
-  const texto = await lerArquivoComoTexto(file);
-  const linhas = parseCSV(texto);
+function recusar(titulo, corpo) {
+  document.getElementById('alertaImportacao').innerHTML = `<div class="aviso-base erro">NÃO IMPORTADO — ${titulo}<small>${corpo}</small></div>`;
+  toast('Arquivo não importado.', 'erro');
+}
 
-  if (linhas.length === 0) { toast('Arquivo vazio.', 'erro'); ev.target.value = ''; return; }
+function confirmarImportacao(resultado, info) {
+  return abrirModal(`
+    <h3>Conferir antes de importar</h3>
+    <p>${info.formato === 'onepet' ? 'Relatório do Onepet' : 'Planilha simples'}: <b>${n(info.totalSkus)}</b> produtos e <b>${n(info.totalEans)}</b> códigos de barras. Isso substitui a base atual; as contagens feitas não são apagadas.</p>
+    ${avisosImportacao(info)}${conferencia(info)}${tabelaAmostra(info.amostra)}${detalhesImportacao(info)}
+    <div class="row" style="margin-top:1em">
+      <button data-acao="nao" class="ghost">Cancelar</button>
+      <button data-acao="sim" class="primary">Importar</button>
+    </div>
+  `, {
+    onAbrir(overlay, fechar) {
+      overlay.querySelector('.modal-box').classList.add('larga');
+      overlay.querySelector('[data-acao="sim"]').addEventListener('click', () => fechar(true));
+      overlay.querySelector('[data-acao="nao"]').addEventListener('click', () => fechar(false));
+    },
+  });
+}
 
-  const resultado = normalizarBaseProdutos(linhas);
+async function importarArquivo(file) {
+  const alerta = document.getElementById('alertaImportacao');
+  alerta.innerHTML = '<div class="carregando">Lendo o arquivo…</div>';
+  const { texto, codificacao, avisos } = decodificar(await file.arrayBuffer());
+  const tabela = lerTabela(texto);
+  const resultado = normalizarBaseProdutos(tabela);
+  alerta.innerHTML = '';
+
   if (resultado.formato === 'desconhecido') {
-    toast('Não reconheci as colunas do arquivo. Esperado o export nativo do Onepet, ou o formato simples ean,sku,descricao,custo,venda.', 'erro');
-    ev.target.value = '';
+    recusar('faltam colunas no arquivo.',
+      `Faltando: <b>${resultado.faltando.map(esc).join(', ')}</b><br>Esperadas: ${resultado.esperadas.map(esc).join(', ')}<br>Encontradas: ${resultado.encontradas.length ? resultado.encontradas.map(esc).join(', ') : '(nenhuma)'}`);
     return;
   }
 
-  const skusDistintos = resultado.resumo.totalSkus;
-  const nomeFormato = resultado.formato === 'onepet' ? 'Onepet (nativo)' : 'simples (ean,sku,descricao,custo,venda)';
-  let msg = `Formato detectado: ${nomeFormato}. Importar ${skusDistintos} produtos (${resultado.resumo.totalEans} códigos de barras, incluindo alternativos)? Isso substitui totalmente a base atual. As contagens já feitas não são apagadas.`;
-  if (resultado.ignoradosInativos > 0) msg += ` ${resultado.ignoradosInativos} linha(s) com status diferente de "Ativo" foram ignoradas.`;
-  if (resultado.ignoradosSemSku > 0) msg += ` ${resultado.ignoradosSemSku} linha(s) sem SKU/EAN foram ignoradas.`;
+  const info = { ...resultado.resumo, codificacao, separador: tabela.separador, avisos, arquivo: file.name, formato: resultado.formato };
+  if (!resultado.produtos.length) {
+    recusar('nenhum produto pôde ser lido.', 'A base anterior continua como estava.');
+    alerta.innerHTML += avisosImportacao(info) + detalhesImportacao(info);
+    return;
+  }
 
-  const ok = await confirmar(msg);
-  if (!ok) { ev.target.value = ''; return; }
-
+  if (!(await confirmarImportacao(resultado, info))) return;
+  alerta.innerHTML = '<div class="carregando">Gravando a base…</div>';
   await importarProdutos(resultado.produtos);
-  await setConfig('baseImportInfo', {
-    ...resultado.resumo,
-    em: new Date().toISOString(),
-    arquivo: file.name,
-    formato: resultado.formato,
-    inativosIgnorados: resultado.ignoradosInativos,
-    semSkuIgnorados: resultado.ignoradosSemSku,
-  });
-  toast(`${skusDistintos} produtos importados (${resultado.resumo.totalEans} códigos de barras).`, '');
+  await setConfig('baseImportInfo', { ...info, em: new Date().toISOString() });
+  alerta.innerHTML = '';
+  toast(`${n(info.totalSkus)} produtos importados (${n(info.totalEans)} códigos de barras).`, '');
   await renderizarBase();
+}
+
+document.getElementById('inputBaseProdutos').addEventListener('change', async (ev) => {
+  const file = ev.target.files[0];
+  if (!file) return;
+  try {
+    await importarArquivo(file);
+  } catch (e) {
+    recusar('erro ao ler o arquivo.', esc(e.message));
+  }
   ev.target.value = '';
 });
 

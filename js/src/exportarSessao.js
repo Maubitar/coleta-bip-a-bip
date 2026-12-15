@@ -29,8 +29,8 @@ export async function exportarArquivosSessao(sessao) {
     }))
   );
   const csvLog = gerarCSV(
-    ['ts', 'sku_ou_desconhecido', 'delta', 'origem', 'setor', 'operador', 'dispositivo', 'sessao_id'],
-    log.map((r) => ({ ts: r.ts, sku_ou_desconhecido: r.chave || '', delta: r.delta, origem: r.origem, setor: r.setor, operador: r.operador, dispositivo: r.maquina, sessao_id: sessao.id }))
+    ['ts', 'sku_ou_desconhecido', 'delta', 'origem', 'setor', 'operador', 'dispositivo', 'sessao_id', 'observacao'],
+    log.map((r) => ({ ts: r.ts, sku_ou_desconhecido: r.chave || '', delta: r.delta, origem: r.origem, setor: r.setor, operador: r.operador, dispositivo: r.maquina, sessao_id: sessao.id, observacao: r.viaVariacao ? 'achado pela variacao do zero a esquerda' : '' }))
   );
   const csvDesconhecidos = gerarCSV(
     ['ean', 'qtd'],

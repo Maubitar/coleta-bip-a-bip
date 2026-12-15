@@ -49,5 +49,7 @@ export async function salvarConsolidacao({ sessoes, desconhecidos, estoqueManual
 export async function obterConsolidacao() {
   const c = await getConfig(CHAVE_CONSOLIDACAO, null);
   if (!c) return null;
-  return { ...c, estoqueManual: c.estoqueManual ? new Map(c.estoqueManual) : null };
+  // consolidações guardadas por versões antigas traziam preço do arquivo: vale só a base
+  const sessoes = c.sessoes.map((s) => ({ ...s, itens: s.itens.map((i) => ({ sku: i.sku, qtd: i.qtd })) }));
+  return { ...c, sessoes, estoqueManual: c.estoqueManual ? new Map(c.estoqueManual) : null };
 }

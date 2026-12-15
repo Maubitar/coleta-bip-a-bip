@@ -42,7 +42,7 @@ function renderizarLista() {
       <td>${formatarDataHora(s.inicio)}</td><td>${formatarDataHora(s.fim)}</td>
       <td>${s.maquina}</td>
       <td><button data-abrir="${s.id}" class="ghost">Abrir →</button></td>
-      <td><button data-excluir="${s.id}" class="danger">🗑️ Excluir</button></td>
+      <td><button data-excluir="${s.id}" class="danger">🗑\uFE0F Excluir</button></td>
     </tr>
   `).join('') || '<tr><td colspan="8" style="color:var(--text-dim)">Nenhuma sessão encontrada.</td></tr>';
 
@@ -80,7 +80,7 @@ async function abrirDetalhe(sessaoId) {
 
   document.getElementById('detalheItens').innerHTML = skus.map((i) => `<tr><td>${i.sku}</td><td>${i.descricao || ''}</td><td>${i.qtd}</td></tr>`).join('') || '<tr><td colspan="3" style="color:var(--text-dim)">Nenhum item.</td></tr>';
   document.getElementById('detalheDesconhecidos').innerHTML = desconhecidos.map((i) => `<tr><td>${i.ean}</td><td>${i.qtd}</td></tr>`).join('') || '<tr><td colspan="2" style="color:var(--text-dim)">Nenhum desconhecido.</td></tr>';
-  document.getElementById('detalheLog').innerHTML = log.map((r) => `<tr><td>${formatarDataHora(r.ts)}</td><td>${r.chave || '—'}</td><td>${r.delta}</td><td>${r.origem}</td></tr>`).join('') || '<tr><td colspan="4" style="color:var(--text-dim)">Sem eventos.</td></tr>';
+  document.getElementById('detalheLog').innerHTML = log.map((r) => `<tr><td>${formatarDataHora(r.ts)}</td><td>${r.chave || '—'}</td><td>${r.delta}</td><td>${r.origem}${r.viaVariacao ? ' (variação do zero à esquerda)' : ''}</td></tr>`).join('') || '<tr><td colspan="4" style="color:var(--text-dim)">Sem eventos.</td></tr>';
 
   viewLista.classList.add('hidden');
   viewDetalhe.classList.remove('hidden');
@@ -112,7 +112,7 @@ async function confirmarExclusaoSessao(sessao) {
   const avisoConsolidacao = '<p style="color:var(--danger)">O que já foi exportado (.zip) ou consolidado <b>não é desfeito</b> — isso só remove o registro local deste dispositivo.</p>';
 
   const confirmado = await abrirModal(`
-    <h3 style="color:var(--danger)">🗑️ Excluir esta sessão</h3>
+    <h3 style="color:var(--danger)">🗑\uFE0F Excluir esta sessão</h3>
     <p style="color:var(--text-dim)">
       <b>${sessao.setor}</b> — ${sessao.operador} (${formatarDataHora(sessao.inicio)}, status: ${sessao.status})
     </p>

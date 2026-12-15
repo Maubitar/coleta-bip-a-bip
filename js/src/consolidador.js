@@ -1,6 +1,7 @@
 import './swRegistro.js';
-import { parseCSV, lerArquivoComoTexto, gerarCSV } from './csv.js';
-import { carimboArquivo, formatarMoeda, baixarArquivo } from './util.js';
+import { gerarCSV } from './csv.js';
+import { decodificar, lerTabela, limparCodigo, ehNotacaoCientifica, lerQuantidade, chaveTexto } from './leitura.js';
+import { carimboArquivo, formatarMoeda, baixarArquivo, escapar } from './util.js';
 import { toast, abrirModal } from './ui.js';
 import { lerZip, criarZip } from './zip.js';
 import { montarGateSenha } from './authGate.js';
@@ -19,7 +20,7 @@ document.getElementById('btnResetarDispositivo').addEventListener('click', async
   const [totalProdutos, correcoes] = await Promise.all([contarProdutos(), listarCorrecoes()]);
 
   const confirmado = await abrirModal(`
-    <h3 style="color:var(--danger)">🗑️ Resetar dados deste dispositivo</h3>
+    <h3 style="color:var(--danger)">🗑\uFE0F Resetar dados deste dispositivo</h3>
     <p style="color:var(--text-dim)">Isso apaga <b>todas as sessões de contagem</b> (finalizadas ou em andamento) e o log deste dispositivo — como se o app tivesse acabado de ser instalado.</p>
     <p style="color:var(--text-dim)">A base de produtos (<b>${totalProdutos}</b> códigos), as correções de EAN (<b>${correcoes.length}</b>) e as configurações do dispositivo <b>não são apagadas</b>.</p>
     <p style="color:var(--danger);font-weight:700">Esta ação não pode ser desfeita. Ela afeta só este dispositivo — outros PCs e arquivos já exportados não são alterados.</p>
@@ -118,63 +119,82 @@ inputArquivos.addEventListener('change', async () => {
   const desconhecidosVistos = new Set(); // mesmo arquivo selecionado duas vezes não soma dobrado
   let ignorados = [];
 
-  // Normaliza a entrada: arquivos .zip viram uma lista de {nome, texto} extraída; .csv soltos idem.
+  // Normaliza a entrada: arquivos .zip viram uma lista de {nome, bytes} extraída; .csv soltos idem.
   const entradas = [];
   for (const file of arquivos) {
     if (/\.zip$/i.test(file.name)) {
       try {
-        const buffer = await lerArquivoComoArrayBuffer(file);
-        const dentro = await lerZip(buffer);
-        dentro.forEach((e) => entradas.push({ nome: e.nome, texto: e.texto, origemZip: file.name }));
+        entradas.push(...(await lerZip(await file.arrayBuffer())));
       } catch (e) {
         ignorados.push(`${file.name} (erro ao abrir zip: ${e.message})`);
       }
     } else {
-      const texto = await lerArquivoComoTexto(file);
-      entradas.push({ nome: file.name, texto, origemZip: null });
+      entradas.push({ nome: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
     }
   }
 
-  for (const { nome, texto } of entradas) {
-    if (/_desconhecidos\.csv$/i.test(nome)) {
+  const problemas = []; // linhas que não puderam ser lidas, com o motivo
+  let temCientifica = false;
+
+  for (const { nome, bytes } of entradas) {
+    const eSessao = /_sessao\.csv$/i.test(nome);
+    const eDesconhecidos = /_desconhecidos\.csv$/i.test(nome);
+    if (!eSessao && !eDesconhecidos) {
+      // log bruto não entra na consolidação — apenas auditoria por sessão (ver Histórico)
+      if (!/_log\.csv$/i.test(nome)) ignorados.push(nome + ' (tipo não reconhecido)');
+      continue;
+    }
+    const { texto, avisos } = decodificar(bytes);
+    avisos.forEach((a) => problemas.push(`${nome}: ${a}`));
+    if (eDesconhecidos) {
       if (desconhecidosVistos.has(nome + texto)) continue;
       desconhecidosVistos.add(nome + texto);
     }
-    const linhas = parseCSV(texto);
 
-    if (/_sessao\.csv$/i.test(nome)) {
-      if (linhas.length === 0) { ignorados.push(nome + ' (vazio)'); continue; }
-      const sessaoId = linhas[0].sessao_id;
-      if (idsVistos.has(sessaoId)) { ignorados.push(nome + ' (sessão duplicada, ignorada)'); continue; }
-      idsVistos.add(sessaoId);
-      sessoesImportadas.push({
-        sessao_id: sessaoId,
-        setor: linhas[0].setor,
-        operador: linhas[0].operador,
-        inicio: linhas[0].inicio,
-        fim: linhas[0].fim,
-        dispositivo: linhas[0].dispositivo,
-        arquivo: nome,
-        itens: linhas.map((l) => ({
-          sku: l.sku,
-          qtd: Number(l.qtd) || 0,
-          custoUnit: Number(l.custo_unit) || 0,
-          valorTotalCusto: Number(l.valor_total_custo) || 0,
-          vendaUnit: Number(l.venda_unit) || 0,
-          valorTotalVenda: Number(l.valor_total_venda) || 0,
-        })),
-      });
-    } else if (/_desconhecidos\.csv$/i.test(nome)) {
-      linhas.forEach((l) => desconhecidosImportados.push({ ean: l.ean, qtd: Number(l.qtd) || 0, arquivo: nome }));
-    } else if (/_log\.csv$/i.test(nome)) {
-      // log bruto não entra na consolidação — apenas auditoria detalhada por sessão (ver Histórico)
-    } else {
-      ignorados.push(nome + ' (tipo não reconhecido)');
+    const tabela = lerTabela(texto);
+    const obrigatorias = eSessao ? ['sessao_id', 'sku', 'qtd', 'setor'] : ['ean', 'qtd'];
+    const faltando = obrigatorias.filter((c) => !tabela.chaves.includes(c));
+    if (faltando.length) {
+      ignorados.push(`${nome} (não importado: esperava as colunas ${obrigatorias.join(', ')}; encontrei ${tabela.cabecalho.join(', ') || 'nenhuma'})`);
+      continue;
     }
+    tabela.puladas.forEach((p) => problemas.push(`${nome}, linha ${p.linha}: ${p.motivo}`));
+
+    const linhas = [];
+    for (const { linha, v } of tabela.linhas) {
+      const codigo = limparCodigo(eSessao ? v['sku'] : v['ean']);
+      const qtd = lerQuantidade(v['qtd']);
+      if (!codigo) problemas.push(`${nome}, linha ${linha}: sem ${eSessao ? 'SKU' : 'código'}`);
+      else if (ehNotacaoCientifica(codigo)) { temCientifica = true; problemas.push(`${nome}, linha ${linha}: código em notação científica (${codigo}) — recusado`); }
+      else if (qtd.valor === null) problemas.push(`${nome}, linha ${linha}: quantidade ilegível "${v['qtd']}"`);
+      else linhas.push({ v, codigo, qtd: qtd.valor });
+    }
+
+    if (eDesconhecidos) {
+      linhas.forEach((l) => desconhecidosImportados.push({ ean: l.codigo, qtd: l.qtd, arquivo: nome }));
+      continue;
+    }
+    if (!linhas.length) { ignorados.push(nome + ' (sem itens)'); continue; }
+    const primeira = linhas[0].v;
+    const sessaoId = primeira['sessao_id'];
+    if (idsVistos.has(sessaoId)) { ignorados.push(nome + ' (sessão duplicada, ignorada)'); continue; }
+    idsVistos.add(sessaoId);
+    sessoesImportadas.push({
+      sessao_id: sessaoId,
+      setor: primeira['setor'],
+      operador: primeira['operador'],
+      inicio: primeira['inicio'],
+      fim: primeira['fim'],
+      dispositivo: primeira['dispositivo'],
+      arquivo: nome,
+      // Só SKU e quantidade: custo e venda que venham no arquivo são ignorados (vale a base).
+      itens: linhas.map((l) => ({ sku: l.codigo, qtd: l.qtd })),
+    });
   }
 
   resumoArquivos.innerHTML = `${sessoesImportadas.length} sessão(ões) e ${desconhecidosImportados.length} linha(s) de desconhecidos carregadas.` +
-    (ignorados.length ? `<br><span style="color:var(--warn)">Ignorados: ${ignorados.join(', ')}</span>` : '');
+    (ignorados.length ? `<br><span style="color:var(--warn)">Ignorados: ${ignorados.map(escapar).join(', ')}</span>` : '') +
+    (problemas.length ? `<div class="aviso-base ${temCientifica ? 'erro' : 'atencao'}">${problemas.length} problema(s) nos arquivos${temCientifica ? ' — códigos estragados pelo Excel: peça o .zip original ao operador' : ''}:<small>${problemas.slice(0, 20).map(escapar).join('<br>')}${problemas.length > 20 ? '<br>…' : ''}</small></div>` : '');
 
   // Os arquivos trazem só quantidade; os preços vêm da base deste computador.
   sessoesImportadas = precificar(sessoesImportadas, produtosBase);
@@ -188,12 +208,30 @@ const inputEstoqueOnepet = document.getElementById('inputEstoqueOnepet');
 inputEstoqueOnepet.addEventListener('change', async () => {
   const file = inputEstoqueOnepet.files[0];
   if (!file) return;
-  const texto = await lerArquivoComoTexto(file);
-  const linhas = parseCSV(texto);
-  estoqueOnepet = new Map(linhas.filter((l) => l.sku).map((l) => [String(l.sku).trim(), Number(l.qtd_sistema) || 0]));
+  const { texto, codificacao, avisos } = decodificar(await file.arrayBuffer());
+  const tabela = lerTabela(texto);
+  const colunaQtd = tabela.chaves.find((c) => chaveTexto(c).replace(/[_ ]/g, '') === 'qtdsistema');
+  const resumo = document.getElementById('resumoOnepet');
+  if (!tabela.chaves.includes('sku') || !colunaQtd) {
+    resumo.innerHTML = `<div class="aviso-base erro">NÃO IMPORTADO — colunas esperadas: sku, qtd_sistema<small>Encontradas: ${escapar(tabela.cabecalho.join(', ') || '(nenhuma)')}. A referência anterior continua valendo.</small></div>`;
+    return;
+  }
+  const novo = new Map();
+  const problemas = [...avisos, ...tabela.puladas.map((l) => `Linha ${l.linha}: ${l.motivo}`)];
+  for (const { linha, v } of tabela.linhas) {
+    const sku = limparCodigo(v['sku']);
+    const qtd = lerQuantidade(v[colunaQtd]);
+    if (!sku) problemas.push(`Linha ${linha}: sem SKU`);
+    else if (ehNotacaoCientifica(sku)) problemas.push(`Linha ${linha}: SKU em notação científica (${sku}) — recusado. Reexporte sem abrir no Excel.`);
+    else if (qtd.ilegivel) problemas.push(`Linha ${linha}: quantidade ilegível "${v[colunaQtd]}"`);
+    else if (novo.has(sku)) problemas.push(`Linha ${linha}: SKU ${sku} repetido — valeu a primeira linha`);
+    else novo.set(sku, qtd.valor ?? 0);
+  }
+  estoqueOnepet = novo;
   estoqueManual = estoqueOnepet;
   if (sessoesImportadas.length) await guardarParaDashboard();
-  document.getElementById('resumoOnepet').textContent = `Referência substituída manualmente: ${estoqueOnepet.size} SKUs carregados do arquivo.`;
+  resumo.innerHTML = `Referência substituída: ${estoqueOnepet.size} SKUs de ${tabela.totalLinhas} linhas (${escapar(codificacao)}).` +
+    (problemas.length ? `<div class="aviso-base atencao">${problemas.slice(0, 20).map(escapar).join('<br>')}${problemas.length > 20 ? '<br>…' : ''}</div>` : '');
   renderizarPrioridadeAjuste();
 });
 
@@ -213,7 +251,7 @@ function renderizarPrioridadeAjuste() {
 
   document.getElementById('tabelaDivergencia').innerHTML = linhas.slice(0, MAX_LINHAS_PRIORIDADE).map((l) => `
     <tr>
-      <td>${l.sku}</td><td>${l.descricao}</td><td>${formatarQtd(l.qtdContada)}</td><td>${formatarQtd(l.qtdSistema)}</td>
+      <td>${escapar(l.sku)}</td><td>${escapar(l.descricao)}</td><td>${formatarQtd(l.qtdContada)}</td><td>${formatarQtd(l.qtdSistema)}</td>
       <td style="font-weight:700">${l.diffQtd > 0 ? '+' : ''}${formatarQtd(l.diffQtd)}</td>
       <td style="font-weight:700">${formatarMoeda(l.diffValor)}</td>
       <td>${l.setores}</td>

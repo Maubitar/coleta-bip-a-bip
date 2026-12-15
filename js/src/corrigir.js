@@ -1,8 +1,9 @@
 import './swRegistro.js';
 import { buscarProdutoPorEanComCorrecao, obterTodosProdutos, salvarCorrecaoEan, listarCorrecoes } from './db.js';
-import { formatarDataHora, baixarArquivo, carimboArquivo } from './util.js';
+import { formatarDataHora, baixarArquivo, carimboArquivo, escapar as esc } from './util.js';
 import { gerarCSV } from './csv.js';
 import { toast, confirmar } from './ui.js';
+import { chaveTexto, limparCodigo } from './leitura.js';
 import { montarGateSenha } from './authGate.js';
 
 const CHAVE_OPERADOR_LS = 'bipabip_operador_correcao';
@@ -36,7 +37,7 @@ const inputBuscaProduto = document.getElementById('inputBuscaProduto');
 inputEan.addEventListener('keydown', async (ev) => {
   if (ev.key !== 'Enter') return;
   ev.preventDefault();
-  const ean = inputEan.value.trim();
+  const ean = limparCodigo(inputEan.value);
   if (!ean) return;
   await consultarEan(ean);
 });
@@ -49,13 +50,13 @@ async function consultarEan(ean) {
     const origem = produto.viaCorrecao ? 'via correção já cadastrada' : 'na base original';
     resultadoBusca.innerHTML = `
       <div class="card" style="border-color:var(--accent)">
-        ✓ EAN <b>${ean}</b> já resolve para <b>SKU ${produto.sku}</b> — ${produto.descricao || '(sem descrição)'} (${origem}).
+        ✓ EAN <b>${esc(ean)}</b> já resolve para <b>SKU ${esc(produto.sku)}</b> — ${esc(produto.descricao || '(sem descrição)')} (${origem}).
         <div style="margin-top:0.6em"><button id="btnCorrigirMesmoAssim" class="ghost">Não é esse o produto certo? Corrigir manualmente</button></div>
       </div>`;
     document.getElementById('btnCorrigirMesmoAssim').addEventListener('click', () => abrirBusca());
     cardBusca.classList.add('hidden');
   } else {
-    resultadoBusca.innerHTML = `<div class="card" style="border-color:var(--warn)">⚠ EAN <b>${ean}</b> não encontrado — nem na base original, nem em correções já feitas. Busque o produto certo abaixo.</div>`;
+    resultadoBusca.innerHTML = `<div class="card" style="border-color:var(--warn)">⚠ EAN <b>${esc(ean)}</b> não encontrado — nem na base original, nem em correções já feitas. Busque o produto certo abaixo.</div>`;
     abrirBusca();
   }
 }
@@ -67,18 +68,20 @@ function abrirBusca() {
   renderizarResultadosBusca('');
 }
 
-inputBuscaProduto.addEventListener('input', () => renderizarResultadosBusca(inputBuscaProduto.value.trim().toLowerCase()));
+inputBuscaProduto.addEventListener('input', () => renderizarResultadosBusca(chaveTexto(inputBuscaProduto.value)));
 
 function renderizarResultadosBusca(termo) {
   const tbody = document.getElementById('tabelaBuscaProduto');
+  // um produto pode ter vários códigos de barras: mostra uma linha por SKU
+  const porSku = [...new Map(todosProdutos.map((p) => [p.sku, p])).values()];
   const filtrados = termo
-    ? todosProdutos.filter((p) => p.sku.toLowerCase().includes(termo) || (p.descricao || '').toLowerCase().includes(termo))
-    : todosProdutos.slice(0, 50);
+    ? porSku.filter((p) => chaveTexto(p.sku).includes(termo) || chaveTexto(p.descricao).includes(termo))
+    : porSku.slice(0, 50);
 
   tbody.innerHTML = filtrados.slice(0, 50).map((p) => `
     <tr>
-      <td>${p.sku}</td><td>${p.descricao || ''}</td>
-      <td><button data-sku="${p.sku}" class="primary">Selecionar</button></td>
+      <td>${esc(p.sku)}</td><td>${esc(p.descricao)}</td>
+      <td><button data-sku="${esc(p.sku)}" class="primary">Selecionar</button></td>
     </tr>
   `).join('') || '<tr><td colspan="3" style="color:var(--text-dim)">Nenhum produto encontrado.</td></tr>';
 
@@ -112,8 +115,8 @@ async function renderizarCorrecoes() {
   const correcoes = await listarCorrecoes();
   document.getElementById('tabelaCorrecoes').innerHTML = correcoes.map((c) => `
     <tr>
-      <td>${c.ean}</td><td>${c.sku}</td><td>${c.descricao || ''}</td>
-      <td>${formatarDataHora(c.data_correcao)}</td><td>${c.operador}</td>
+      <td>${esc(c.ean)}</td><td>${esc(c.sku)}</td><td>${esc(c.descricao)}</td>
+      <td>${formatarDataHora(c.data_correcao)}</td><td>${esc(c.operador)}</td>
     </tr>
   `).join('') || '<tr><td colspan="5" style="color:var(--text-dim)">Nenhuma correção feita ainda.</td></tr>';
 }

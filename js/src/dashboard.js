@@ -6,14 +6,14 @@ import { montarGateSenha } from './authGate.js';
 import { analisar, prioridades, textoResumo, formatarQtd, formatarPct, textoSetores } from './analise.js';
 import { carregarSessoesDoDispositivo, obterConsolidacao, precificar } from './fontes.js';
 import { obterStatusBase, htmlStatusBase } from './statusBase.js';
-import { formatarMoeda, formatarDataHora, baixarArquivo, carimboArquivo } from './util.js';
+import { formatarMoeda, formatarDataHora, baixarArquivo, carimboArquivo, escapar as esc } from './util.js';
 import { toast } from './ui.js';
 
 const MAX_PRIORIDADE_TELA = 500;
 const MAX_PRIORIDADE_IMPRESSAO = 50;
 
 const $ = (id) => document.getElementById(id);
-const esc = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const selo = (l) => (l.codigoRepetido ? ' <span class="selo-repetido">código repetido</span>' : '');
 
 let produtos = [];
 let sessoesDispositivo = [];
@@ -145,10 +145,13 @@ async function renderizar() {
   $('resumoDesconhecidos').textContent = `${r.desconhecidos.distintos} código(s) diferentes, ${formatarQtd(r.desconhecidos.unidades)} unidade(s). Ficam fora do valor.`;
   tabela('tDesconhecidos', r.desconhecidos.lista.map((d) => `<tr><td>${esc(d.ean)}</td><td>${formatarQtd(d.qtd)}</td></tr>`), 2, 'Nenhum desconhecido.');
 
+  $('cardRepetidos').classList.toggle('hidden', !r.codigoRepetido.length);
+  tabela('tRepetidos', r.codigoRepetido.map((l) => `<tr><td>${esc(l.sku)}</td><td>${esc(l.descricao)}</td><td>${formatarQtd(l.qtd)}</td></tr>`), 3);
+
   $('textoResumo').value = textoResumo(r, contexto);
 
   $('notaLancar').textContent = `${r.listaOnepet.length} SKU(s), quantidade final somando todos os setores.${r.parcial ? ' ATENÇÃO: a contagem ainda não terminou — não lance estes números no Onepet.' : ''}`;
-  tabela('tLancar', r.listaOnepet.map((l) => `<tr><td>${esc(l.sku)}</td><td><b>${formatarQtd(l.qtd)}</b></td><td>${esc(l.descricao)}</td></tr>`), 3);
+  tabela('tLancar', r.listaOnepet.map((l) => `<tr><td>${esc(l.sku)}</td><td><b>${formatarQtd(l.qtd)}</b></td><td>${esc(l.descricao)}${selo(l)}</td></tr>`), 3);
 }
 
 function renderizarPrioridade() {
@@ -158,7 +161,7 @@ function renderizarPrioridade() {
     return;
   }
   const linhas = prioridades(resultado, { incluirNaoContados: $('checkNaoContados').checked });
-  tabela('tPrioridade', linhas.slice(0, MAX_PRIORIDADE_TELA).map((l, i) => `<tr class="${i >= MAX_PRIORIDADE_IMPRESSAO ? 'nao-imprimir' : ''}"><td>${esc(l.sku)}</td><td>${esc(l.descricao)}</td><td>${formatarQtd(l.qtdContada)}</td><td>${formatarQtd(l.qtdSistema)}</td><td>${l.diffQtd > 0 ? '+' : ''}${formatarQtd(l.diffQtd)}</td><td><b>${formatarMoeda(l.diffValor)}</b></td><td>${esc(l.setores)}</td></tr>`), 7, 'Os itens contados batem com o Onepet.');
+  tabela('tPrioridade', linhas.slice(0, MAX_PRIORIDADE_TELA).map((l, i) => `<tr class="${i >= MAX_PRIORIDADE_IMPRESSAO ? 'nao-imprimir' : ''}"><td>${esc(l.sku)}</td><td>${esc(l.descricao)}${selo(l)}</td><td>${formatarQtd(l.qtdContada)}</td><td>${formatarQtd(l.qtdSistema)}</td><td>${l.diffQtd > 0 ? '+' : ''}${formatarQtd(l.diffQtd)}</td><td><b>${formatarMoeda(l.diffValor)}</b></td><td>${esc(l.setores)}</td></tr>`), 7, 'Os itens contados batem com o Onepet.');
   $('notaPrioridade').textContent = linhas.length > MAX_PRIORIDADE_IMPRESSAO
     ? `${linhas.length} itens no total. A impressão/PDF leva os ${MAX_PRIORIDADE_IMPRESSAO} de maior impacto; o CSV leva todos.`
     : '';
@@ -223,6 +226,8 @@ function csvDashboard() {
   r.semCusto.forEach((d) => l.push([d.sku, d.descricao, d.qtd]));
   l.push([], ['CONTADOS SEM PREÇO DE VENDA'], ['SKU', 'Descrição', 'Qtd']);
   r.semVenda.forEach((d) => l.push([d.sku, d.descricao, d.qtd]));
+  l.push([], ['CÓDIGO REPETIDO NO CADASTRO'], ['SKU', 'Descrição', 'Qtd']);
+  r.codigoRepetido.forEach((d) => l.push([d.sku, d.descricao, d.qtd]));
   l.push([], ['DESCONHECIDOS (fora do valor)'], ['EAN', 'Qtd']);
   r.desconhecidos.lista.forEach((d) => l.push([d.ean, d.qtd]));
 
@@ -242,7 +247,7 @@ $('btnExportarCSV').addEventListener('click', () => {
 });
 $('btnExportarOnepet').addEventListener('click', () => {
   if (!resultado || !resultado.listaOnepet.length) { toast('Nada para exportar.', 'aviso'); return; }
-  const csv = paraCSV([['sku', 'quantidade', 'descricao'], ...resultado.listaOnepet.map((d) => [d.sku, d.qtd, d.descricao])]);
+  const csv = paraCSV([['sku', 'quantidade', 'descricao', 'observacao'], ...resultado.listaOnepet.map((d) => [d.sku, d.qtd, d.descricao, d.codigoRepetido ? 'codigo repetido - revisar' : ''])]);
   baixarArquivo(`LANCAR_NO_ONEPET_${resultado.parcial ? 'PARCIAL_' : ''}${carimboArquivo()}.csv`, csv);
 });
 $('btnCopiarResumo').addEventListener('click', async () => {

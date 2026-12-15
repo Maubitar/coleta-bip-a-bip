@@ -40,6 +40,7 @@ let itemAtualChave = null;
 // Leve, só em memória — não toca o banco a cada bip. Zerado a cada entrada em sessão.
 let historicoLeiturasPorEan = new Map(); // ean -> [timestamps]
 let indiceEansConhecidos = []; // [{ean, sku, descricao}] — base + correções, carregado 1x por sessão
+let skusComCodigoRepetido = new Set();
 let sugestaoPendente = null; // { logIdDesconhecido, eanDigitado, sugestao: {ean, sku, descricao} }
 let elementosListaItens = new Map(); // chave -> {linha, elQtd} — referência direta, sem precisar buscar no DOM
 
@@ -248,6 +249,7 @@ async function entrarNaSessao(sessaoId) {
   document.getElementById('painelAtual').classList.remove('alerta-repeticao');
   document.getElementById('avisoRepeticao').classList.add('hidden');
   const [produtos, correcoes] = await Promise.all([obterTodosProdutos(), listarCorrecoes()]);
+  skusComCodigoRepetido = new Set(produtos.filter((p) => p.codigoRepetido).map((p) => p.sku));
   indiceEansConhecidos = [
     ...produtos.filter((p) => !p.ean.startsWith('SEM-EAN:')).map((p) => ({ ean: p.ean, sku: p.sku, descricao: p.descricao })),
     ...correcoes.map((c) => ({ ean: c.ean, sku: c.sku, descricao: c.descricao })),
@@ -290,6 +292,7 @@ function atualizarPainelAtual(item) {
   const qtdEl = document.getElementById('painelQtd');
   qtdEl.textContent = item.qtd;
   qtdEl.classList.toggle('desconhecido', desconhecido);
+  document.getElementById('avisoCodigoRepetido').classList.toggle('hidden', desconhecido || !skusComCodigoRepetido.has(item.sku));
 }
 
 // Leve: só mantém um array de timestamps por EAN, podado pra janela de 10s. Sem I/O.
@@ -362,6 +365,8 @@ async function processarLeitura(eanBruto) {
     atualizarItemNaLista(resultado.chave, { qtd: resultado.novaQtd, sku: resultado.sku, descricao: resultado.descricao });
     tocarBip(true);
     verificarRepeticaoAnormal(ean);
+
+    if (resultado.viaVariacao) toast('Produto achado pela variação do zero à esquerda do código.', 'aviso');
 
     if (resultado.desconhecido) {
       toast(`EAN ${ean} não encontrado na base — registrado como desconhecido.`, 'aviso');

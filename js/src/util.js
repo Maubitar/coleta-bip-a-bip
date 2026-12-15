@@ -39,7 +39,7 @@ export function formatarDataHora(iso) {
 export function limparParaArquivo(texto) {
   return String(texto || 'SEM_NOME')
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/[\u0300-\u036F]/g, '')
     .replace(/[^a-zA-Z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '')
     .toUpperCase() || 'SEM_NOME';
@@ -104,7 +104,7 @@ export function tocarBip(sucesso = true) {
 }
 
 export function baixarArquivo(nome, conteudo, tipo = 'text/csv;charset=utf-8') {
-  const blob = new Blob(['﻿' + conteudo], { type: tipo });
+  const blob = new Blob(['\uFEFF' + conteudo], { type: tipo });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -115,20 +115,9 @@ export function baixarArquivo(nome, conteudo, tipo = 'text/csv;charset=utf-8') {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
-// Aceita "45.90", "45,90" ou "1.234,56". Retorna 0 para valores vazios/inválidos
-// (nunca lança erro — preço ausente não pode travar a importação da base).
-export function parseNumeroBR(valor) {
-  if (valor === null || valor === undefined) return 0;
-  let s = String(valor).trim();
-  if (s === '') return 0;
-  s = s.replace(/[^\d,.-]/g, '');
-  if (s.includes(',') && s.includes('.')) {
-    s = s.replace(/\./g, '').replace(',', '.');
-  } else if (s.includes(',')) {
-    s = s.replace(',', '.');
-  }
-  const n = parseFloat(s);
-  return Number.isFinite(n) ? n : 0;
+// Texto vindo de arquivo (nomes de produto etc.) antes de entrar no HTML.
+export function escapar(texto) {
+  return String(texto ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
 export function formatarMoeda(valor) {

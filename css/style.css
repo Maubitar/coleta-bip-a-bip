@@ -324,3 +324,12 @@ footer.rodape {
   .valor { font-size: 14pt; }
   .aviso-base { background: none; color: #111; font-size: 11pt; }
 }
+
+/* ---- Leitura do CSV: conferência e avisos ---- */
+.modal-box.larga { max-width: 860px; max-height: 90vh; overflow-y: auto; }
+.selo-repetido { display: inline-block; border: 1px solid var(--warn); color: var(--warn); border-radius: 6px; padding: 0 0.4em; font-size: 0.85rem; font-weight: 700; }
+details { margin-top: 0.6em; } summary { cursor: pointer; font-weight: 700; padding: 0.4em 0; }
+.lista-detalhe { max-height: 30vh; overflow-y: auto; margin: 0.4em 0; padding-left: 1.2em; }
+.lista-detalhe small { display: block; color: var(--text-dim); }
+.carregando { font-weight: 700; padding: 0.6em 0; }
+th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }

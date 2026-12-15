@@ -1,7 +1,7 @@
 // Gerado automaticamente a partir de js/src/coleta.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "cb12797";
+  var BUILD = "cf3dbf2";
 
   // js/src/swRegistro.js
   var URL_PUBLICADA = "https://maubitar.github.io/coleta-bip-a-bip/";
@@ -90,112 +90,18 @@
     });
   });
 
-  // js/src/util.js
-  function uuid() {
-    if (window.crypto && window.crypto.randomUUID) return window.crypto.randomUUID();
-    return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-      const r = Math.random() * 16 | 0;
-      const v = c === "x" ? r : r & 3 | 8;
-      return v.toString(16);
-    });
+  // js/src/leitura.js
+  var INVISIVEIS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00AD\u200B-\u200F\u2028-\u202E\u2060-\u2064\uFEFF]/g;
+  function limparCodigo(valor) {
+    let s = String(valor ?? "").replace(INVISIVEIS, "").replace(/\s+/g, "");
+    s = s.replace(/^=(?=")/, "");
+    s = s.replace(/["“”]/g, "").replace(/^['’‘`´]+/, "");
+    return s.toUpperCase();
   }
-  function agoraISO() {
-    return (/* @__PURE__ */ new Date()).toISOString();
-  }
-  function carimboArquivo(data = /* @__PURE__ */ new Date()) {
-    const p = (n) => String(n).padStart(2, "0");
-    return data.getFullYear().toString() + p(data.getMonth() + 1) + p(data.getDate()) + "_" + p(data.getHours()) + p(data.getMinutes()) + p(data.getSeconds());
-  }
-  function formatarDataHora(iso) {
-    if (!iso) return "—";
-    const d = new Date(iso);
-    const p = (n) => String(n).padStart(2, "0");
-    return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
-  }
-  function limparParaArquivo(texto) {
-    return String(texto || "SEM_NOME").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-zA-Z0-9]+/g, "_").replace(/^_+|_+$/g, "").toUpperCase() || "SEM_NOME";
-  }
-  var CHAVE_DISPOSITIVO = "bipabip_maquina_id";
-  function nomeDispositivoPadrao() {
-    let existente = null;
-    try {
-      existente = localStorage.getItem(CHAVE_DISPOSITIVO);
-    } catch (e) {
-      existente = null;
-    }
-    if (existente) return existente;
-    const sufixo = Math.random().toString(16).slice(2, 6).toUpperCase();
-    const gerado = `PC-${sufixo}`;
-    try {
-      localStorage.setItem(CHAVE_DISPOSITIVO, gerado);
-    } catch (e) {
-    }
-    return gerado;
-  }
-  function tocarAlerta() {
-    try {
-      const ctx = tocarBip._ctx || (tocarBip._ctx = new (window.AudioContext || window.webkitAudioContext)());
-      [0, 0.14].forEach((atraso) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = "square";
-        osc.frequency.value = 420;
-        gain.gain.setValueAtTime(1e-3, ctx.currentTime + atraso);
-        gain.gain.linearRampToValueAtTime(0.12, ctx.currentTime + atraso + 0.02);
-        gain.gain.exponentialRampToValueAtTime(1e-3, ctx.currentTime + atraso + 0.12);
-        osc.connect(gain).connect(ctx.destination);
-        osc.start(ctx.currentTime + atraso);
-        osc.stop(ctx.currentTime + atraso + 0.13);
-      });
-    } catch (e) {
-    }
-  }
-  function tocarBip(sucesso = true) {
-    try {
-      const ctx = tocarBip._ctx || (tocarBip._ctx = new (window.AudioContext || window.webkitAudioContext)());
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = "sine";
-      osc.frequency.value = sucesso ? 880 : 220;
-      gain.gain.setValueAtTime(0.15, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(1e-3, ctx.currentTime + 0.12);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.12);
-    } catch (e) {
-    }
-  }
-  function distanciaEdicaoAteUm(a, b) {
-    if (a === b) return true;
-    const la = a.length;
-    const lb = b.length;
-    if (Math.abs(la - lb) > 1) return false;
-    if (la === lb) {
-      let diferencas = 0;
-      for (let i2 = 0; i2 < la; i2++) {
-        if (a[i2] !== b[i2]) {
-          diferencas++;
-          if (diferencas > 1) return false;
-        }
-      }
-      return diferencas <= 1;
-    }
-    const menor = la < lb ? a : b;
-    const maior = la < lb ? b : a;
-    let i = 0;
-    let j = 0;
-    let pulos = 0;
-    while (i < menor.length && j < maior.length) {
-      if (menor[i] === maior[j]) {
-        i++;
-        j++;
-      } else {
-        j++;
-        pulos++;
-        if (pulos > 1) return false;
-      }
-    }
-    return true;
+  function variacoesDeCodigo(codigo) {
+    if (/^0\d{12}$/.test(codigo)) return [codigo.slice(1)];
+    if (/^\d{12}$/.test(codigo)) return ["0" + codigo];
+    return [];
   }
 
   // js/src/db.js
@@ -295,6 +201,36 @@
       return todas.sort((a, b) => new Date(b.data_correcao) - new Date(a.data_correcao));
     });
   }
+  async function procurarCodigo(t, codigo) {
+    const direto = await reqProm(t.objectStore("produtos").get(codigo));
+    if (direto) return { ...direto, viaCorrecao: false };
+    const correcao = await reqProm(t.objectStore("correcoes").get(codigo));
+    if (!correcao) return null;
+    const porSku = await reqProm(t.objectStore("produtos").index("sku").getAll(IDBKeyRange.only(correcao.sku)));
+    const atual = porSku[0];
+    return {
+      ean: codigo,
+      sku: correcao.sku,
+      descricao: atual ? atual.descricao : correcao.descricao,
+      custo: atual ? atual.custo : 0,
+      venda: atual ? atual.venda : 0,
+      codigoRepetido: atual ? atual.codigoRepetido : false,
+      viaCorrecao: true
+    };
+  }
+  async function resolverEan(t, bruto) {
+    const codigo = limparCodigo(bruto);
+    const original = String(bruto).trim();
+    const exato = await procurarCodigo(t, codigo) || (original !== codigo ? await procurarCodigo(t, original) : null);
+    if (exato) return exato;
+    const achados = [];
+    for (const variacao of variacoesDeCodigo(codigo)) {
+      const r = await procurarCodigo(t, variacao);
+      if (r) achados.push(r);
+    }
+    if (new Set(achados.map((r) => r.sku)).size !== 1 || achados.some((r) => r.eanRepetido)) return null;
+    return { ...achados[0], viaVariacao: true };
+  }
   async function criarSessao(sessao) {
     const db = await abrirDB();
     return tx(db, ["sessoes"], "readwrite", async (t) => {
@@ -336,7 +272,7 @@
       return await reqProm(idx.getAll(IDBKeyRange.only(sessaoId)));
     });
   }
-  async function aplicarDelta(t, { sessaoId, chave, ean, sku, descricao, custo, venda, delta, origem, revertsId, setor, operador, maquina: maquina2 }) {
+  async function aplicarDelta(t, { sessaoId, chave, ean, sku, descricao, custo, venda, delta, origem, revertsId, setor, operador, maquina: maquina2, viaVariacao }) {
     const logStore = t.objectStore("log");
     const itensStore = t.objectStore("itens");
     const entradaLog = {
@@ -351,6 +287,7 @@
       operador,
       maquina: maquina2
     };
+    if (viaVariacao) entradaLog.viaVariacao = true;
     const logId = await reqProm(logStore.add(entradaLog));
     const id = idItem(sessaoId, chave);
     const existente = await reqProm(itensStore.get(id));
@@ -369,27 +306,11 @@
     itensStore.put(registro2);
     return { logId, ...entradaLog, novaQtd };
   }
-  async function resolverEan(t, eanLimpo) {
-    const direto = await reqProm(t.objectStore("produtos").get(eanLimpo));
-    if (direto) return direto;
-    const correcao = await reqProm(t.objectStore("correcoes").get(eanLimpo));
-    if (!correcao) return null;
-    const idx = t.objectStore("produtos").index("sku");
-    const porSku = await reqProm(idx.getAll(IDBKeyRange.only(correcao.sku)));
-    const produtoAtual = porSku[0];
-    return {
-      ean: eanLimpo,
-      sku: correcao.sku,
-      descricao: produtoAtual ? produtoAtual.descricao : correcao.descricao,
-      custo: produtoAtual ? produtoAtual.custo : 0,
-      venda: produtoAtual ? produtoAtual.venda : 0
-    };
-  }
   async function registrarLeitura(sessaoId, ean, meta) {
     const db = await abrirDB();
     return tx(db, ["produtos", "correcoes", "log", "itens"], "readwrite", async (t) => {
-      const eanLimpo = String(ean).trim();
-      const produto = await resolverEan(t, eanLimpo);
+      const eanLimpo = limparCodigo(ean);
+      const produto = await resolverEan(t, ean);
       const desconhecido = !produto;
       const chave = desconhecido ? `DESCONHECIDO:${eanLimpo}` : produto.sku;
       const resultado = await aplicarDelta(t, {
@@ -402,9 +323,18 @@
         venda: desconhecido ? 0 : produto.venda || 0,
         delta: 1,
         origem: "bip",
+        viaVariacao: !!(produto && produto.viaVariacao),
         ...meta
       });
-      return { ...resultado, desconhecido, sku: desconhecido ? null : produto.sku, descricao: desconhecido ? "" : produto.descricao, ean: eanLimpo };
+      return {
+        ...resultado,
+        desconhecido,
+        sku: desconhecido ? null : produto.sku,
+        descricao: desconhecido ? "" : produto.descricao,
+        ean: eanLimpo,
+        viaVariacao: !!(produto && produto.viaVariacao),
+        codigoRepetido: !!(produto && produto.codigoRepetido)
+      };
     });
   }
   async function definirQuantidadeManual(sessaoId, chave, novoValor, modo, meta) {
@@ -471,6 +401,114 @@
       registros.sort((a, b) => a.id - b.id);
       return registros;
     });
+  }
+
+  // js/src/util.js
+  function uuid() {
+    if (window.crypto && window.crypto.randomUUID) return window.crypto.randomUUID();
+    return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+      const r = Math.random() * 16 | 0;
+      const v = c === "x" ? r : r & 3 | 8;
+      return v.toString(16);
+    });
+  }
+  function agoraISO() {
+    return (/* @__PURE__ */ new Date()).toISOString();
+  }
+  function carimboArquivo(data = /* @__PURE__ */ new Date()) {
+    const p = (n) => String(n).padStart(2, "0");
+    return data.getFullYear().toString() + p(data.getMonth() + 1) + p(data.getDate()) + "_" + p(data.getHours()) + p(data.getMinutes()) + p(data.getSeconds());
+  }
+  function formatarDataHora(iso) {
+    if (!iso) return "—";
+    const d = new Date(iso);
+    const p = (n) => String(n).padStart(2, "0");
+    return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  }
+  function limparParaArquivo(texto) {
+    return String(texto || "SEM_NOME").normalize("NFD").replace(/[\u0300-\u036F]/g, "").replace(/[^a-zA-Z0-9]+/g, "_").replace(/^_+|_+$/g, "").toUpperCase() || "SEM_NOME";
+  }
+  var CHAVE_DISPOSITIVO = "bipabip_maquina_id";
+  function nomeDispositivoPadrao() {
+    let existente = null;
+    try {
+      existente = localStorage.getItem(CHAVE_DISPOSITIVO);
+    } catch (e) {
+      existente = null;
+    }
+    if (existente) return existente;
+    const sufixo = Math.random().toString(16).slice(2, 6).toUpperCase();
+    const gerado = `PC-${sufixo}`;
+    try {
+      localStorage.setItem(CHAVE_DISPOSITIVO, gerado);
+    } catch (e) {
+    }
+    return gerado;
+  }
+  function tocarAlerta() {
+    try {
+      const ctx = tocarBip._ctx || (tocarBip._ctx = new (window.AudioContext || window.webkitAudioContext)());
+      [0, 0.14].forEach((atraso) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "square";
+        osc.frequency.value = 420;
+        gain.gain.setValueAtTime(1e-3, ctx.currentTime + atraso);
+        gain.gain.linearRampToValueAtTime(0.12, ctx.currentTime + atraso + 0.02);
+        gain.gain.exponentialRampToValueAtTime(1e-3, ctx.currentTime + atraso + 0.12);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(ctx.currentTime + atraso);
+        osc.stop(ctx.currentTime + atraso + 0.13);
+      });
+    } catch (e) {
+    }
+  }
+  function tocarBip(sucesso = true) {
+    try {
+      const ctx = tocarBip._ctx || (tocarBip._ctx = new (window.AudioContext || window.webkitAudioContext)());
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = sucesso ? 880 : 220;
+      gain.gain.setValueAtTime(0.15, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(1e-3, ctx.currentTime + 0.12);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.12);
+    } catch (e) {
+    }
+  }
+  function distanciaEdicaoAteUm(a, b) {
+    if (a === b) return true;
+    const la = a.length;
+    const lb = b.length;
+    if (Math.abs(la - lb) > 1) return false;
+    if (la === lb) {
+      let diferencas = 0;
+      for (let i2 = 0; i2 < la; i2++) {
+        if (a[i2] !== b[i2]) {
+          diferencas++;
+          if (diferencas > 1) return false;
+        }
+      }
+      return diferencas <= 1;
+    }
+    const menor = la < lb ? a : b;
+    const maior = la < lb ? b : a;
+    let i = 0;
+    let j = 0;
+    let pulos = 0;
+    while (i < menor.length && j < maior.length) {
+      if (menor[i] === maior[j]) {
+        i++;
+        j++;
+      } else {
+        j++;
+        pulos++;
+        if (pulos > 1) return false;
+      }
+    }
+    return true;
   }
 
   // js/src/ui.js
@@ -658,8 +696,8 @@
       }))
     );
     const csvLog = gerarCSV(
-      ["ts", "sku_ou_desconhecido", "delta", "origem", "setor", "operador", "dispositivo", "sessao_id"],
-      log.map((r) => ({ ts: r.ts, sku_ou_desconhecido: r.chave || "", delta: r.delta, origem: r.origem, setor: r.setor, operador: r.operador, dispositivo: r.maquina, sessao_id: sessao.id }))
+      ["ts", "sku_ou_desconhecido", "delta", "origem", "setor", "operador", "dispositivo", "sessao_id", "observacao"],
+      log.map((r) => ({ ts: r.ts, sku_ou_desconhecido: r.chave || "", delta: r.delta, origem: r.origem, setor: r.setor, operador: r.operador, dispositivo: r.maquina, sessao_id: sessao.id, observacao: r.viaVariacao ? "achado pela variacao do zero a esquerda" : "" }))
     );
     const csvDesconhecidos = gerarCSV(
       ["ean", "qtd"],
@@ -741,6 +779,7 @@
   var itemAtualChave = null;
   var historicoLeiturasPorEan = /* @__PURE__ */ new Map();
   var indiceEansConhecidos = [];
+  var skusComCodigoRepetido = /* @__PURE__ */ new Set();
   var sugestaoPendente = null;
   var elementosListaItens = /* @__PURE__ */ new Map();
   var elInputLeitura = document.getElementById("inputLeitura");
@@ -926,6 +965,7 @@
     document.getElementById("painelAtual").classList.remove("alerta-repeticao");
     document.getElementById("avisoRepeticao").classList.add("hidden");
     const [produtos, correcoes] = await Promise.all([obterTodosProdutos(), listarCorrecoes()]);
+    skusComCodigoRepetido = new Set(produtos.filter((p) => p.codigoRepetido).map((p) => p.sku));
     indiceEansConhecidos = [
       ...produtos.filter((p) => !p.ean.startsWith("SEM-EAN:")).map((p) => ({ ean: p.ean, sku: p.sku, descricao: p.descricao })),
       ...correcoes.map((c) => ({ ean: c.ean, sku: c.sku, descricao: c.descricao }))
@@ -962,6 +1002,7 @@
     const qtdEl = document.getElementById("painelQtd");
     qtdEl.textContent = item.qtd;
     qtdEl.classList.toggle("desconhecido", desconhecido);
+    document.getElementById("avisoCodigoRepetido").classList.toggle("hidden", desconhecido || !skusComCodigoRepetido.has(item.sku));
   }
   function verificarRepeticaoAnormal(ean) {
     const agora = Date.now();
@@ -1023,6 +1064,7 @@
       atualizarItemNaLista(resultado.chave, { qtd: resultado.novaQtd, sku: resultado.sku, descricao: resultado.descricao });
       tocarBip(true);
       verificarRepeticaoAnormal(ean);
+      if (resultado.viaVariacao) toast("Produto achado pela variação do zero à esquerda do código.", "aviso");
       if (resultado.desconhecido) {
         toast(`EAN ${ean} não encontrado na base — registrado como desconhecido.`, "aviso");
         const sugestao = buscarSugestaoProximaEan(ean);
