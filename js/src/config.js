@@ -229,7 +229,7 @@ async function renderizarSetoresCustom() {
   const custom = await getConfig('setoresCustom', []);
   const div = document.getElementById('listaSetoresCustom');
   div.innerHTML = custom.length
-    ? custom.map((s, idx) => `<span class="pill finalizada" style="margin:0.2em">${s} <button data-remover="${idx}" class="ghost" style="padding:0 0.4em;font-size:0.7rem">✕</button></span>`).join('')
+    ? custom.map((s, idx) => `<span class="pill finalizada" style="margin:0.2em">${s} <button data-remover="${idx}" class="ghost" style="padding:0 0.4em;font-size:0.95rem">✕</button></span>`).join('')
     : '<span style="color:var(--text-dim)">Nenhum setor adicional (usando os padrões: Depósito, Loja, Banho e Tosa, Outros).</span>';
 
   div.querySelectorAll('[data-remover]').forEach((btn) => {

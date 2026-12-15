@@ -1,7 +1,20 @@
 // Gerado automaticamente a partir de js/src/dashboard.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "cf3dbf2";
+  var BUILD = "82f4f89";
+
+  // js/src/marca.js
+  var img = new Image();
+  img.onload = () => {
+    document.querySelectorAll(".topbar .brand, .so-imprimir").forEach((el) => {
+      const logo = img.cloneNode();
+      logo.className = "logo";
+      el.prepend(logo);
+      el.classList.add("com-logo");
+    });
+  };
+  img.alt = "Pet's Go";
+  img.src = "logo-petsgo.png";
 
   // js/src/swRegistro.js
   var URL_PUBLICADA = "https://maubitar.github.io/coleta-bip-a-bip/";
@@ -619,7 +632,7 @@
   var dataCurta = (iso) => formatarDataHora(iso).slice(0, 16);
   function htmlStatusBase(status, { somenteProblemas = false } = {}) {
     if (status.tipo === "sem-base") {
-      return '<div class="aviso-base erro">⚠ BASE NÃO IMPORTADA — tudo vai cair como desconhecido.<small>Peça ao gerente para importar a base em Configurações.</small></div>';
+      return '<div class="aviso-base erro">BASE NÃO IMPORTADA — tudo vai cair como desconhecido.<small>Peça ao gerente para importar a base em Configurações.</small></div>';
     }
     if (status.tipo === "antiga") {
       return `<div class="aviso-base atencao">Base importada em ${dataCurta(status.em)} — ${milhar(status.produtos)} produtos.<small>Ela tem ${status.dias} dias. Vale a pena reimportar do Onepet.</small></div>`;
@@ -628,7 +641,7 @@
       return `<div class="aviso-base atencao">Base com ${milhar(status.produtos)} produtos, sem data de importação registrada.<small>Reimporte do Onepet em Configurações para registrar a data.</small></div>`;
     }
     if (somenteProblemas) return "";
-    return `<div class="aviso-base ok">✓ Base importada em ${dataCurta(status.em)} — ${milhar(status.produtos)} produtos.</div>`;
+    return `<div class="aviso-base ok">Base importada em ${dataCurta(status.em)} — ${milhar(status.produtos)} produtos.</div>`;
   }
 
   // js/src/ui.js
@@ -687,7 +700,7 @@
     <label class="opcao">
       <input type="checkbox" data-sessao="${escapar(s.id)}" ${desmarcadas.has(s.id) ? "" : "checked"}>
       <span><span class="pill ${escapar(s.status)}">${escapar(s.status)}</span> <b>${escapar(s.setor)}</b> — ${escapar(s.operador)} · ${formatarDataHora(s.inicio)}</span>
-    </label>`).join("") || '<p style="color:var(--text-dim)">Nenhuma sessão neste computador.</p>';
+    </label>`).join("") || '<p class="vazio-msg">Nenhuma sessão neste computador. Faça uma contagem ou importe os .zip no Consolidador.</p>';
     $("listaSessoes").querySelectorAll("[data-sessao]").forEach((el) => {
       el.addEventListener("change", () => {
         if (el.checked) desmarcadas.delete(el.dataset.sessao);
@@ -696,7 +709,7 @@
       });
     });
   }
-  var tabela = (id, linhas, colunas, vazio = "Sem dados.") => {
+  var tabela = (id, linhas, colunas, vazio = "Nada para mostrar nesta contagem.") => {
     $(id).innerHTML = linhas.join("") || `<tr><td colspan="${colunas}" style="color:var(--text-dim)">${vazio}</td></tr>`;
   };
   var linhaValor = (l, classe = "") => `<tr class="${classe}"><td>${escapar(l.nome)}</td><td>${formatarQtd(l.unidades)}</td><td>${formatarMoeda(l.custo)}</td><td>${formatarMoeda(l.venda)}</td><td>${formatarMoeda(l.margem)}</td></tr>`;
@@ -718,7 +731,7 @@
     $("vazio").classList.toggle("hidden", temAlgo);
     $("cabecalhoImpressao").textContent = `Gerado em ${(/* @__PURE__ */ new Date()).toLocaleString("pt-BR")} · ${sessoes.length} sessão(ões) · fonte: ${contexto.fonte}${r.parcial ? " · VALORES PARCIAIS" : ""}`;
     const status = await obterStatusBase();
-    let avisos = status.tipo === "sem-base" ? '<div class="aviso-base erro">⚠ BASE NÃO IMPORTADA neste computador.<small>Sem a base não há descrição, grupo, cobertura nem referência do Onepet. Importe em Configurações.</small></div>' : htmlStatusBase(status, { somenteProblemas: true });
+    let avisos = status.tipo === "sem-base" ? '<div class="aviso-base erro">BASE NÃO IMPORTADA neste computador.<small>Sem a base não há descrição, grupo, cobertura nem referência do Onepet. Importe em Configurações.</small></div>' : htmlStatusBase(status, { somenteProblemas: true });
     if (r.parcial) avisos += '<div class="aviso-base atencao">Valores PARCIAIS: há sessão ainda em andamento na soma.</div>';
     $("avisos").innerHTML = avisos;
     if (!temAlgo) return;

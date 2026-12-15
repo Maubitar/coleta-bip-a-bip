@@ -5,19 +5,20 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>Corrigir Código — Bip-a-Bip</title>
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#0f1420">
+<meta name="theme-color" content="#1e3f90">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
 <div class="topbar">
-  <div class="brand">🔧 Corrigir Código</div>
-  <div><a href="consolidador.html" class="btn ghost" style="text-decoration:none">← Área do Gerente</a></div>
+  <div class="brand"><span>Corrigir Código</span></div>
+  <div><a href="consolidador.html" class="btn ghost"><i class="ic ic-voltar" aria-hidden="true"></i>Área do Gerente</a></div>
 </div>
 
 <div class="container" id="view-login">
   <div class="card" style="max-width:420px;margin:2em auto">
-    <h2>🔒 Área do Gerente</h2>
-    <p id="loginInstrucao" style="color:var(--text-dim)">Carregando…</p>
+    <h2><i class="ic ic-cadeado" aria-hidden="true"></i>Área do Gerente</h2>
+    <p id="loginInstrucao" style="color:var(--text-dim)"><span class="carregando">Carregando…</span></p>
     <div class="field">
       <label id="lblSenha">Senha</label>
       <input type="password" id="inputSenha" autocomplete="off">

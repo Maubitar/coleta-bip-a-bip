@@ -5,14 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>Coleta — Bip-a-Bip</title>
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#0f1420">
+<meta name="theme-color" content="#1e3f90">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
 
 <div class="topbar">
-  <div class="brand">🐾 Coleta Bip-a-Bip</div>
-  <div><a href="index.html" class="btn ghost" style="text-decoration:none">← Início</a></div>
+  <div class="brand"><span>Coleta Bip-a-Bip</span></div>
+  <div><a href="index.html" class="btn ghost"><i class="ic ic-voltar" aria-hidden="true"></i>Início</a></div>
 </div>
 
 <!-- VIEW 1: NOVA SESSÃO / CONTINUAR -->
@@ -47,7 +48,7 @@
     <div>Setor: <b id="hdrSetor"></b> · Operador: <b id="hdrOperador"></b></div>
     <div id="hdrMaquina"></div>
   </div>
-  <div id="bannerPausa" class="banner pausa hidden">⏸ Pausa marcada — a contagem continua normalmente</div>
+  <div id="bannerPausa" class="banner pausa hidden"><i class="ic ic-pausa" aria-hidden="true"></i>Pausa marcada — a contagem continua normalmente</div>
   <div id="avisoBaseContagem"></div>
 
   <div class="layout-contagem">
@@ -57,6 +58,7 @@
       </div>
 
       <div class="card painel-atual" id="painelAtual">
+        <div class="status-leitura" id="painelStatus"></div>
         <div class="ean-lido" id="painelEan">Aguardando primeira leitura…</div>
         <div class="descricao" id="painelDescricao">—</div>
         <div class="sku-linha" id="painelSku"></div>
@@ -64,7 +66,7 @@
         <div class="qtd-label">unidades deste item na sessão</div>
         <div class="selo-repetido hidden" id="avisoCodigoRepetido">Código repetido no cadastro — confira o produto</div>
       </div>
-      <div class="hidden aviso-repeticao" id="avisoRepeticao">⚠ Muitas leituras seguidas do mesmo item — confira se não é engano</div>
+      <div class="hidden aviso-repeticao" id="avisoRepeticao"><i class="ic ic-alerta" aria-hidden="true"></i>Muitas leituras seguidas do mesmo item — confira se não é engano</div>
 
       <div class="card hidden" id="cardSugestaoEan" style="border-color:var(--warn)">
         <div>Você quis dizer <b id="sugestaoTexto"></b>?</div>
@@ -80,7 +82,7 @@
       </div>
 
       <div class="row">
-        <button id="btnDesfazer" class="ghost">⌫ Desfazer última (Backspace)</button>
+        <button id="btnDesfazer" class="ghost"><i class="ic ic-apagar" aria-hidden="true"></i>Desfazer última (Backspace)</button>
         <button id="btnQtdManual" class="ghost">Qtd. manual (F2)</button>
         <button id="btnPausa" class="ghost">Pausa (F9)</button>
       </div>
@@ -98,7 +100,7 @@
     <div class="coluna-lista">
       <div class="card">
         <h3>Itens contados nesta sessão</h3>
-        <p id="listaItensVazia" style="color:var(--text-dim);font-size:0.85rem">Nenhum item contado ainda.</p>
+        <p id="listaItensVazia" class="vazio-msg"><i class="ic ic-barras" aria-hidden="true"></i>Nenhum item contado ainda. Bipe o primeiro produto.</p>
         <ul class="lista-itens-scroll" id="listaItensCorpo"></ul>
       </div>
     </div>
@@ -112,16 +114,16 @@
       <h2>Checagem antes de finalizar</h2>
       <p style="color:var(--text-dim)">Confira os totais. Depois de finalizar, a sessão fica somente leitura.</p>
       <div class="row">
-        <div class="box card" style="text-align:center"><div style="font-size:1.6rem;font-weight:800" id="chkTotalSkus">0</div><div style="color:var(--text-dim);font-size:0.8rem">SKUs distintos</div></div>
-        <div class="box card" style="text-align:center"><div style="font-size:1.6rem;font-weight:800" id="chkTotalUnidades">0</div><div style="color:var(--text-dim);font-size:0.8rem">Unidades totais</div></div>
-        <div class="box card" style="text-align:center"><div style="font-size:1.6rem;font-weight:800;color:var(--warn)" id="chkTotalDesconhecidos">0</div><div style="color:var(--text-dim);font-size:0.8rem">EANs desconhecidos</div></div>
+        <div class="box card"><div class="num" id="chkTotalSkus">0</div><div class="lbl">SKUs distintos</div></div>
+        <div class="box card"><div class="num" id="chkTotalUnidades">0</div><div class="lbl">Unidades totais</div></div>
+        <div class="box card"><div class="num atencao" id="chkTotalDesconhecidos">0</div><div class="lbl">EANs desconhecidos</div></div>
       </div>
     </div>
 
     <div class="card">
       <h3>Itens (SKU)</h3>
       <div class="tabela-scroll">
-        <table>
+        <table class="c3">
           <thead><tr><th>SKU</th><th>Descrição</th><th>Qtd.</th></tr></thead>
           <tbody id="tabelaItens"></tbody>
         </table>
@@ -131,7 +133,7 @@
     <div class="card">
       <h3>Desconhecidos (EAN não mapeado)</h3>
       <div class="tabela-scroll">
-        <table>
+        <table class="c2">
           <thead><tr><th>EAN</th><th>Qtd.</th></tr></thead>
           <tbody id="tabelaDesconhecidos"></tbody>
         </table>
@@ -139,7 +141,7 @@
     </div>
 
     <div class="row">
-      <button id="btnVoltarContagem" class="ghost">← Voltar à contagem</button>
+      <button id="btnVoltarContagem" class="ghost"><i class="ic ic-voltar" aria-hidden="true"></i>Voltar à contagem</button>
       <button id="btnConfirmarFinalizar" class="primary">Finalizar e Exportar</button>
     </div>
   </div>
@@ -149,9 +151,9 @@
 <div class="hidden" id="view-concluido">
   <div class="container">
     <div class="card" style="text-align:center">
-      <h2>✅ Sessão finalizada e exportada</h2>
+      <h2><i class="ic ic-ok" aria-hidden="true"></i>Sessão finalizada e exportada</h2>
       <p>Os 3 arquivos CSV desta sessão foram baixados. Envie-os para o dispositivo central para consolidação.</p>
-      <a href="index.html" class="btn primary" style="text-decoration:none;display:inline-block;margin-top:0.8em">Voltar ao início</a>
+      <a href="index.html" class="btn primary" style="margin-top:0.8em">Voltar ao início</a>
     </div>
   </div>
 </div>

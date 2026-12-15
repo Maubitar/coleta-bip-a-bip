@@ -1,7 +1,7 @@
 import './swRegistro.js';
 import { gerarCSV } from './csv.js';
 import { decodificar, lerTabela, limparCodigo, ehNotacaoCientifica, lerQuantidade, chaveTexto } from './leitura.js';
-import { carimboArquivo, formatarMoeda, baixarArquivo, escapar } from './util.js';
+import { carimboArquivo, formatarMoeda, formatarDataHora, baixarArquivo, escapar } from './util.js';
 import { toast, abrirModal } from './ui.js';
 import { lerZip, criarZip } from './zip.js';
 import { montarGateSenha } from './authGate.js';
@@ -20,7 +20,7 @@ document.getElementById('btnResetarDispositivo').addEventListener('click', async
   const [totalProdutos, correcoes] = await Promise.all([contarProdutos(), listarCorrecoes()]);
 
   const confirmado = await abrirModal(`
-    <h3 style="color:var(--danger)">🗑\uFE0F Resetar dados deste dispositivo</h3>
+    <h3 style="color:var(--danger)"><i class="ic ic-lixeira" aria-hidden="true"></i>Resetar dados deste dispositivo</h3>
     <p style="color:var(--text-dim)">Isso apaga <b>todas as sessões de contagem</b> (finalizadas ou em andamento) e o log deste dispositivo — como se o app tivesse acabado de ser instalado.</p>
     <p style="color:var(--text-dim)">A base de produtos (<b>${totalProdutos}</b> códigos), as correções de EAN (<b>${correcoes.length}</b>) e as configurações do dispositivo <b>não são apagadas</b>.</p>
     <p style="color:var(--danger);font-weight:700">Esta ação não pode ser desfeita. Ela afeta só este dispositivo — outros PCs e arquivos já exportados não são alterados.</p>
@@ -49,7 +49,7 @@ document.getElementById('btnResetarDispositivo').addEventListener('click', async
 
   const resultado = await resetarDadosDispositivo();
   document.getElementById('statusResetDispositivo').innerHTML =
-    `✅ Resetado em ${new Date().toLocaleString('pt-BR')}: <b>${resultado.sessoesApagadas}</b> sessão(ões) e <b>${resultado.leiturasApagadas}</b> leitura(s) de log apagadas. ` +
+    `<i class="ic ic-ok" aria-hidden="true"></i> Resetado em ${new Date().toLocaleString('pt-BR')}: <b>${resultado.sessoesApagadas}</b> sessão(ões) e <b>${resultado.leiturasApagadas}</b> leitura(s) de log apagadas. ` +
     `Mantidos: base de produtos (${totalProdutos} códigos) e correções de EAN (${correcoes.length}).`;
   toast('Dados de contagem deste dispositivo foram resetados.', '');
 });
@@ -119,6 +119,7 @@ inputArquivos.addEventListener('change', async () => {
   const desconhecidosVistos = new Set(); // mesmo arquivo selecionado duas vezes não soma dobrado
   let ignorados = [];
 
+  resumoArquivos.innerHTML = '<span class="carregando">Lendo os arquivos…</span>';
   // Normaliza a entrada: arquivos .zip viram uma lista de {nome, bytes} extraída; .csv soltos idem.
   const entradas = [];
   for (const file of arquivos) {
@@ -269,7 +270,7 @@ function renderizarPrioridadeAjuste() {
   document.getElementById('tabelaPrioridadeCategoria').innerHTML = [...porCategoria.entries()]
     .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
     .map(([nome, impacto]) => `<tr><td>${nome}</td><td style="font-weight:700">${formatarMoeda(impacto)}</td></tr>`)
-    .join('') || '<tr><td colspan="2" style="color:var(--text-dim)">Sem dados.</td></tr>';
+    .join('') || '<tr><td colspan="2" style="color:var(--text-dim)">Nada para mostrar nesta consolidação.</td></tr>';
 }
 
 function renderizarResumo() {
@@ -287,9 +288,9 @@ function renderizarResumo() {
 
   document.getElementById('tabelaAuditoria').innerHTML = sessoesImportadas.map((s) => `
     <tr>
-      <td>${s.setor}</td><td>${s.operador}</td><td>${s.inicio}</td><td>${s.fim}</td>
+      <td>${escapar(s.setor)}</td><td>${escapar(s.operador)}</td><td>${s.inicio ? formatarDataHora(s.inicio) : ''}</td><td>${s.fim ? formatarDataHora(s.fim) : ''}</td>
       <td>${s.itens.length}</td><td>${s.itens.reduce((a, i) => a + i.qtd, 0)}</td>
-      <td>${s.dispositivo}</td><td style="font-size:0.75rem">${s.sessao_id}</td><td>${s.arquivo}</td>
+      <td>${s.dispositivo}</td><td style="font-size:0.95rem">${s.sessao_id}</td><td>${s.arquivo}</td>
     </tr>
   `).join('');
 
@@ -331,11 +332,11 @@ function renderizarValorizacao() {
   document.getElementById('tabelaValorPorSetor').innerHTML = [...porSetor.values()]
     .sort((a, b) => b.custo - a.custo)
     .map((s) => `<tr><td>${s.setor}</td><td>${formatarMoeda(s.custo)}</td><td>${formatarMoeda(s.venda)}</td></tr>`)
-    .join('') || '<tr><td colspan="3" style="color:var(--text-dim)">Sem dados.</td></tr>';
+    .join('') || '<tr><td colspan="3" style="color:var(--text-dim)">Nada para mostrar nesta consolidação.</td></tr>';
   document.getElementById('tabelaValorPorCategoria').innerHTML = [...porCategoria.values()]
     .sort((a, b) => b.custo - a.custo)
     .map((c) => `<tr><td>${c.categoria}</td><td>${formatarMoeda(c.custo)}</td><td>${formatarMoeda(c.venda)}</td></tr>`)
-    .join('') || '<tr><td colspan="3" style="color:var(--text-dim)">Sem dados.</td></tr>';
+    .join('') || '<tr><td colspan="3" style="color:var(--text-dim)">Nada para mostrar nesta consolidação.</td></tr>';
 }
 
 document.getElementById('btnGerar').addEventListener('click', () => {

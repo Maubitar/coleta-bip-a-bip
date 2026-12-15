@@ -22,6 +22,6 @@ document.getElementById('infoVersao').textContent = textoVersao();
   const div = document.getElementById('statusSessoesAbertas');
   if (emAndamento.length > 0) {
     div.innerHTML = '<p style="margin-top:0.8em">Sessões em andamento neste dispositivo:</p>' +
-      emAndamento.map(s => `<div>• <b>${s.setor}</b> — ${s.operador} (iniciada em ${formatarDataHora(s.inicio)}) <a href="coleta.html?sessao=${s.id}">continuar →</a></div>`).join('');
+      emAndamento.map(s => `<div>• <b>${s.setor}</b> — ${s.operador} (iniciada em ${formatarDataHora(s.inicio)}) <a href="coleta.html?sessao=${s.id}">continuar</a></div>`).join('');
   }
 })();

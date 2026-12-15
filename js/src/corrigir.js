@@ -49,14 +49,14 @@ async function consultarEan(ean) {
   if (produto) {
     const origem = produto.viaCorrecao ? 'via correção já cadastrada' : 'na base original';
     resultadoBusca.innerHTML = `
-      <div class="card" style="border-color:var(--accent)">
-        ✓ EAN <b>${esc(ean)}</b> já resolve para <b>SKU ${esc(produto.sku)}</b> — ${esc(produto.descricao || '(sem descrição)')} (${origem}).
+      <div class="card" style="border-color:var(--ok)">
+        <i class="ic ic-ok" aria-hidden="true"></i> EAN <b>${esc(ean)}</b> já resolve para <b>SKU ${esc(produto.sku)}</b> — ${esc(produto.descricao || '(sem descrição)')} (${origem}).
         <div style="margin-top:0.6em"><button id="btnCorrigirMesmoAssim" class="ghost">Não é esse o produto certo? Corrigir manualmente</button></div>
       </div>`;
     document.getElementById('btnCorrigirMesmoAssim').addEventListener('click', () => abrirBusca());
     cardBusca.classList.add('hidden');
   } else {
-    resultadoBusca.innerHTML = `<div class="card" style="border-color:var(--warn)">⚠ EAN <b>${esc(ean)}</b> não encontrado — nem na base original, nem em correções já feitas. Busque o produto certo abaixo.</div>`;
+    resultadoBusca.innerHTML = `<div class="card" style="border-color:var(--warn)"><i class="ic ic-alerta" aria-hidden="true"></i> EAN <b>${esc(ean)}</b> não encontrado — nem na base original, nem em correções já feitas. Busque o produto certo abaixo.</div>`;
     abrirBusca();
   }
 }

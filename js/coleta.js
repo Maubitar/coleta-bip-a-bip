@@ -1,7 +1,20 @@
 // Gerado automaticamente a partir de js/src/coleta.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "cf3dbf2";
+  var BUILD = "82f4f89";
+
+  // js/src/marca.js
+  var img = new Image();
+  img.onload = () => {
+    document.querySelectorAll(".topbar .brand, .so-imprimir").forEach((el) => {
+      const logo = img.cloneNode();
+      logo.className = "logo";
+      el.prepend(logo);
+      el.classList.add("com-logo");
+    });
+  };
+  img.alt = "Pet's Go";
+  img.src = "logo-petsgo.png";
 
   // js/src/swRegistro.js
   var URL_PUBLICADA = "https://maubitar.github.io/coleta-bip-a-bip/";
@@ -738,7 +751,7 @@
   var dataCurta = (iso) => formatarDataHora(iso).slice(0, 16);
   function htmlStatusBase(status, { somenteProblemas = false } = {}) {
     if (status.tipo === "sem-base") {
-      return '<div class="aviso-base erro">⚠ BASE NÃO IMPORTADA — tudo vai cair como desconhecido.<small>Peça ao gerente para importar a base em Configurações.</small></div>';
+      return '<div class="aviso-base erro">BASE NÃO IMPORTADA — tudo vai cair como desconhecido.<small>Peça ao gerente para importar a base em Configurações.</small></div>';
     }
     if (status.tipo === "antiga") {
       return `<div class="aviso-base atencao">Base importada em ${dataCurta(status.em)} — ${milhar(status.produtos)} produtos.<small>Ela tem ${status.dias} dias. Vale a pena reimportar do Onepet.</small></div>`;
@@ -747,7 +760,7 @@
       return `<div class="aviso-base atencao">Base com ${milhar(status.produtos)} produtos, sem data de importação registrada.<small>Reimporte do Onepet em Configurações para registrar a data.</small></div>`;
     }
     if (somenteProblemas) return "";
-    return `<div class="aviso-base ok">✓ Base importada em ${dataCurta(status.em)} — ${milhar(status.produtos)} produtos.</div>`;
+    return `<div class="aviso-base ok">Base importada em ${dataCurta(status.em)} — ${milhar(status.produtos)} produtos.</div>`;
   }
   async function renderizarStatusBase(elementos, opcoes) {
     const html = htmlStatusBase(await obterStatusBase(), opcoes);
@@ -860,7 +873,7 @@
     const emAndamento = [...abertas, ...pausadas].sort((a, b) => new Date(b.inicio) - new Date(a.inicio));
     const div = document.getElementById("listaSessoesAbertas");
     if (emAndamento.length === 0) {
-      div.innerHTML = '<p style="color:var(--text-dim)">Nenhuma sessão em andamento.</p>';
+      div.innerHTML = '<p class="vazio-msg"><i class="ic ic-relogio" aria-hidden="true"></i>Nenhuma sessão em andamento. Preencha abaixo para começar.</p>';
       return;
     }
     div.innerHTML = emAndamento.map((s) => `
@@ -868,7 +881,7 @@
       <div style="flex:2">
         <span class="pill ${s.status}">${s.status}</span>
         <b>${s.setor}</b> — ${s.operador}
-        <div style="color:var(--text-dim);font-size:0.8rem">Início: ${formatarDataHora(s.inicio)}</div>
+        <div style="color:var(--text-dim);font-size:0.95rem">Início: ${formatarDataHora(s.inicio)}</div>
       </div>
       <button data-continuar="${s.id}" class="primary" style="flex:0 0 auto">Continuar</button>
     </div>
@@ -877,8 +890,31 @@
       btn.addEventListener("click", () => entrarNaSessao(btn.getAttribute("data-continuar")));
     });
   }
+  function pedirNomeSetor() {
+    return abrirModal(`
+    <h3>Novo setor</h3>
+    <div class="field"><label for="novoSetorNome">Nome do setor</label><input type="text" id="novoSetorNome" autocomplete="off"></div>
+    <div class="row">
+      <button data-acao="nao" class="ghost">Cancelar</button>
+      <button data-acao="sim" class="primary">Adicionar</button>
+    </div>
+  `, {
+      onAbrir(overlay, fechar) {
+        const campo = overlay.querySelector("#novoSetorNome");
+        overlay.querySelector('[data-acao="sim"]').addEventListener("click", () => fechar(campo.value));
+        overlay.querySelector('[data-acao="nao"]').addEventListener("click", () => fechar(null));
+        campo.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter") {
+            ev.preventDefault();
+            fechar(campo.value);
+          }
+        });
+        campo.focus();
+      }
+    });
+  }
   document.getElementById("btnNovoSetor").addEventListener("click", async () => {
-    const nome = prompt("Nome do novo setor:");
+    const nome = await pedirNomeSetor();
     if (!nome || !nome.trim()) return;
     const custom = await getConfig("setoresCustom", []);
     if (!custom.includes(nome.trim())) {
@@ -994,6 +1030,12 @@
     document.getElementById("totalBips").textContent = totalBipsAtivos;
     document.getElementById("totalUnicos").textContent = chavesComQtd.size;
   }
+  function marcarPainel(estado) {
+    const painel = document.getElementById("painelAtual");
+    painel.classList.toggle("lido-ok", estado === "ok");
+    painel.classList.toggle("lido-desconhecido", estado === "desconhecido");
+    document.getElementById("painelStatus").textContent = estado === "ok" ? "Produto reconhecido" : estado === "desconhecido" ? "Código desconhecido" : "";
+  }
   function atualizarPainelAtual(item) {
     const desconhecido = String(item.chave).startsWith("DESCONHECIDO:");
     document.getElementById("painelEan").textContent = item.ean ? `EAN: ${item.ean}` : "";
@@ -1002,6 +1044,7 @@
     const qtdEl = document.getElementById("painelQtd");
     qtdEl.textContent = item.qtd;
     qtdEl.classList.toggle("desconhecido", desconhecido);
+    marcarPainel(desconhecido ? "desconhecido" : "ok");
     document.getElementById("avisoCodigoRepetido").classList.toggle("hidden", desconhecido || !skusComCodigoRepetido.has(item.sku));
   }
   function verificarRepeticaoAnormal(ean) {
@@ -1013,6 +1056,7 @@
     const aviso = document.getElementById("avisoRepeticao");
     if (lista.length > LIMITE_REPETICAO) {
       painel.classList.add("alerta-repeticao");
+      document.getElementById("painelStatus").textContent = "Leitura repetida — confira";
       aviso.classList.remove("hidden");
       tocarAlerta();
     } else {

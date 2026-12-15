@@ -1,7 +1,20 @@
 // Gerado automaticamente a partir de js/src/consolidador.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "cf3dbf2";
+  var BUILD = "82f4f89";
+
+  // js/src/marca.js
+  var img = new Image();
+  img.onload = () => {
+    document.querySelectorAll(".topbar .brand, .so-imprimir").forEach((el) => {
+      const logo = img.cloneNode();
+      logo.className = "logo";
+      el.prepend(logo);
+      el.classList.add("com-logo");
+    });
+  };
+  img.alt = "Pet's Go";
+  img.src = "logo-petsgo.png";
 
   // js/src/swRegistro.js
   var URL_PUBLICADA = "https://maubitar.github.io/coleta-bip-a-bip/";
@@ -295,6 +308,12 @@
   function carimboArquivo(data = /* @__PURE__ */ new Date()) {
     const p = (n) => String(n).padStart(2, "0");
     return data.getFullYear().toString() + p(data.getMonth() + 1) + p(data.getDate()) + "_" + p(data.getHours()) + p(data.getMinutes()) + p(data.getSeconds());
+  }
+  function formatarDataHora(iso) {
+    if (!iso) return "—";
+    const d = new Date(iso);
+    const p = (n) => String(n).padStart(2, "0");
+    return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
   }
   function baixarArquivo(nome, conteudo, tipo = "text/csv;charset=utf-8") {
     const blob = new Blob(["\uFEFF" + conteudo], { type: tipo });
@@ -948,7 +967,7 @@
   document.getElementById("btnResetarDispositivo").addEventListener("click", async () => {
     const [totalProdutos, correcoes] = await Promise.all([contarProdutos(), listarCorrecoes()]);
     const confirmado = await abrirModal(`
-    <h3 style="color:var(--danger)">🗑️ Resetar dados deste dispositivo</h3>
+    <h3 style="color:var(--danger)"><i class="ic ic-lixeira" aria-hidden="true"></i>Resetar dados deste dispositivo</h3>
     <p style="color:var(--text-dim)">Isso apaga <b>todas as sessões de contagem</b> (finalizadas ou em andamento) e o log deste dispositivo — como se o app tivesse acabado de ser instalado.</p>
     <p style="color:var(--text-dim)">A base de produtos (<b>${totalProdutos}</b> códigos), as correções de EAN (<b>${correcoes.length}</b>) e as configurações do dispositivo <b>não são apagadas</b>.</p>
     <p style="color:var(--danger);font-weight:700">Esta ação não pode ser desfeita. Ela afeta só este dispositivo — outros PCs e arquivos já exportados não são alterados.</p>
@@ -976,7 +995,7 @@
     });
     if (!confirmado) return;
     const resultado = await resetarDadosDispositivo();
-    document.getElementById("statusResetDispositivo").innerHTML = `✅ Resetado em ${(/* @__PURE__ */ new Date()).toLocaleString("pt-BR")}: <b>${resultado.sessoesApagadas}</b> sessão(ões) e <b>${resultado.leiturasApagadas}</b> leitura(s) de log apagadas. Mantidos: base de produtos (${totalProdutos} códigos) e correções de EAN (${correcoes.length}).`;
+    document.getElementById("statusResetDispositivo").innerHTML = `<i class="ic ic-ok" aria-hidden="true"></i> Resetado em ${(/* @__PURE__ */ new Date()).toLocaleString("pt-BR")}: <b>${resultado.sessoesApagadas}</b> sessão(ões) e <b>${resultado.leiturasApagadas}</b> leitura(s) de log apagadas. Mantidos: base de produtos (${totalProdutos} códigos) e correções de EAN (${correcoes.length}).`;
     toast("Dados de contagem deste dispositivo foram resetados.", "");
   });
   var sessoesImportadas = [];
@@ -1022,6 +1041,7 @@
     const idsVistos = /* @__PURE__ */ new Set();
     const desconhecidosVistos = /* @__PURE__ */ new Set();
     let ignorados = [];
+    resumoArquivos.innerHTML = '<span class="carregando">Lendo os arquivos…</span>';
     const entradas = [];
     for (const file of arquivos) {
       if (/\.zip$/i.test(file.name)) {
@@ -1155,7 +1175,7 @@
       const nome = l.grupoLinha || "Sem categoria";
       porCategoria.set(nome, (porCategoria.get(nome) || 0) + l.diffValor);
     });
-    document.getElementById("tabelaPrioridadeCategoria").innerHTML = [...porCategoria.entries()].sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).map(([nome, impacto]) => `<tr><td>${nome}</td><td style="font-weight:700">${formatarMoeda(impacto)}</td></tr>`).join("") || '<tr><td colspan="2" style="color:var(--text-dim)">Sem dados.</td></tr>';
+    document.getElementById("tabelaPrioridadeCategoria").innerHTML = [...porCategoria.entries()].sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).map(([nome, impacto]) => `<tr><td>${nome}</td><td style="font-weight:700">${formatarMoeda(impacto)}</td></tr>`).join("") || '<tr><td colspan="2" style="color:var(--text-dim)">Nada para mostrar nesta consolidação.</td></tr>';
   }
   function renderizarResumo() {
     if (sessoesImportadas.length === 0) {
@@ -1175,9 +1195,9 @@
     document.getElementById("resDesconhecidos").textContent = new Set(desconhecidosImportados.map((d) => d.ean)).size;
     document.getElementById("tabelaAuditoria").innerHTML = sessoesImportadas.map((s) => `
     <tr>
-      <td>${s.setor}</td><td>${s.operador}</td><td>${s.inicio}</td><td>${s.fim}</td>
+      <td>${escapar(s.setor)}</td><td>${escapar(s.operador)}</td><td>${s.inicio ? formatarDataHora(s.inicio) : ""}</td><td>${s.fim ? formatarDataHora(s.fim) : ""}</td>
       <td>${s.itens.length}</td><td>${s.itens.reduce((a, i) => a + i.qtd, 0)}</td>
-      <td>${s.dispositivo}</td><td style="font-size:0.75rem">${s.sessao_id}</td><td>${s.arquivo}</td>
+      <td>${s.dispositivo}</td><td style="font-size:0.95rem">${s.sessao_id}</td><td>${s.arquivo}</td>
     </tr>
   `).join("");
     renderizarValorizacao();
@@ -1207,8 +1227,8 @@
     document.getElementById("cardFinanceiro").classList.remove("hidden");
     document.getElementById("valorTotalCusto").textContent = formatarMoeda(totalCusto);
     document.getElementById("valorTotalVenda").textContent = formatarMoeda(totalVenda);
-    document.getElementById("tabelaValorPorSetor").innerHTML = [...porSetor.values()].sort((a, b) => b.custo - a.custo).map((s) => `<tr><td>${s.setor}</td><td>${formatarMoeda(s.custo)}</td><td>${formatarMoeda(s.venda)}</td></tr>`).join("") || '<tr><td colspan="3" style="color:var(--text-dim)">Sem dados.</td></tr>';
-    document.getElementById("tabelaValorPorCategoria").innerHTML = [...porCategoria.values()].sort((a, b) => b.custo - a.custo).map((c) => `<tr><td>${c.categoria}</td><td>${formatarMoeda(c.custo)}</td><td>${formatarMoeda(c.venda)}</td></tr>`).join("") || '<tr><td colspan="3" style="color:var(--text-dim)">Sem dados.</td></tr>';
+    document.getElementById("tabelaValorPorSetor").innerHTML = [...porSetor.values()].sort((a, b) => b.custo - a.custo).map((s) => `<tr><td>${s.setor}</td><td>${formatarMoeda(s.custo)}</td><td>${formatarMoeda(s.venda)}</td></tr>`).join("") || '<tr><td colspan="3" style="color:var(--text-dim)">Nada para mostrar nesta consolidação.</td></tr>';
+    document.getElementById("tabelaValorPorCategoria").innerHTML = [...porCategoria.values()].sort((a, b) => b.custo - a.custo).map((c) => `<tr><td>${c.categoria}</td><td>${formatarMoeda(c.custo)}</td><td>${formatarMoeda(c.venda)}</td></tr>`).join("") || '<tr><td colspan="3" style="color:var(--text-dim)">Nada para mostrar nesta consolidação.</td></tr>';
   }
   document.getElementById("btnGerar").addEventListener("click", () => {
     if (sessoesImportadas.length === 0) {

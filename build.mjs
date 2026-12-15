@@ -4,7 +4,7 @@
 // (usa o esbuild via npx; para usar um já instalado: ESBUILD=caminho node build.mjs)
 import { execSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -22,6 +22,7 @@ const fontes = [
   'css/style.css', 'manifest.webmanifest', 'icons/icon.svg',
 ];
 fontes.forEach((f) => hash.update(f + readFileSync(f, 'utf8').replace(/\r/g, '')));
+if (existsSync('logo-petsgo.png')) hash.update(readFileSync('logo-petsgo.png'));
 const BUILD = hash.digest('hex').slice(0, 7);
 
 const esbuild = process.env.ESBUILD ? `"${process.env.ESBUILD}"` : 'npx --yes esbuild@0.28.2';

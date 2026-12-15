@@ -143,7 +143,7 @@ async function popularSessoesAbertas() {
   const emAndamento = [...abertas, ...pausadas].sort((a, b) => new Date(b.inicio) - new Date(a.inicio));
   const div = document.getElementById('listaSessoesAbertas');
   if (emAndamento.length === 0) {
-    div.innerHTML = '<p style="color:var(--text-dim)">Nenhuma sessão em andamento.</p>';
+    div.innerHTML = '<p class="vazio-msg"><i class="ic ic-relogio" aria-hidden="true"></i>Nenhuma sessão em andamento. Preencha abaixo para começar.</p>';
     return;
   }
   div.innerHTML = emAndamento.map((s) => `
@@ -151,7 +151,7 @@ async function popularSessoesAbertas() {
       <div style="flex:2">
         <span class="pill ${s.status}">${s.status}</span>
         <b>${s.setor}</b> — ${s.operador}
-        <div style="color:var(--text-dim);font-size:0.8rem">Início: ${formatarDataHora(s.inicio)}</div>
+        <div style="color:var(--text-dim);font-size:0.95rem">Início: ${formatarDataHora(s.inicio)}</div>
       </div>
       <button data-continuar="${s.id}" class="primary" style="flex:0 0 auto">Continuar</button>
     </div>
@@ -161,8 +161,27 @@ async function popularSessoesAbertas() {
   });
 }
 
+function pedirNomeSetor() {
+  return abrirModal(`
+    <h3>Novo setor</h3>
+    <div class="field"><label for="novoSetorNome">Nome do setor</label><input type="text" id="novoSetorNome" autocomplete="off"></div>
+    <div class="row">
+      <button data-acao="nao" class="ghost">Cancelar</button>
+      <button data-acao="sim" class="primary">Adicionar</button>
+    </div>
+  `, {
+    onAbrir(overlay, fechar) {
+      const campo = overlay.querySelector('#novoSetorNome');
+      overlay.querySelector('[data-acao="sim"]').addEventListener('click', () => fechar(campo.value));
+      overlay.querySelector('[data-acao="nao"]').addEventListener('click', () => fechar(null));
+      campo.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); fechar(campo.value); } });
+      campo.focus();
+    },
+  });
+}
+
 document.getElementById('btnNovoSetor').addEventListener('click', async () => {
-  const nome = prompt('Nome do novo setor:');
+  const nome = await pedirNomeSetor();
   if (!nome || !nome.trim()) return;
   const custom = await getConfig('setoresCustom', []);
   if (!custom.includes(nome.trim())) {
@@ -284,6 +303,14 @@ function atualizarContadores() {
   document.getElementById('totalUnicos').textContent = chavesComQtd.size;
 }
 
+// Cor e etiqueta do painel: acerto (verde) ou desconhecido (amarelo). Troca de classe, sem animação.
+function marcarPainel(estado) {
+  const painel = document.getElementById('painelAtual');
+  painel.classList.toggle('lido-ok', estado === 'ok');
+  painel.classList.toggle('lido-desconhecido', estado === 'desconhecido');
+  document.getElementById('painelStatus').textContent = estado === 'ok' ? 'Produto reconhecido' : estado === 'desconhecido' ? 'Código desconhecido' : '';
+}
+
 function atualizarPainelAtual(item) {
   const desconhecido = String(item.chave).startsWith('DESCONHECIDO:');
   document.getElementById('painelEan').textContent = item.ean ? `EAN: ${item.ean}` : '';
@@ -292,6 +319,7 @@ function atualizarPainelAtual(item) {
   const qtdEl = document.getElementById('painelQtd');
   qtdEl.textContent = item.qtd;
   qtdEl.classList.toggle('desconhecido', desconhecido);
+  marcarPainel(desconhecido ? 'desconhecido' : 'ok');
   document.getElementById('avisoCodigoRepetido').classList.toggle('hidden', desconhecido || !skusComCodigoRepetido.has(item.sku));
 }
 
@@ -306,6 +334,7 @@ function verificarRepeticaoAnormal(ean) {
   const aviso = document.getElementById('avisoRepeticao');
   if (lista.length > LIMITE_REPETICAO) {
     painel.classList.add('alerta-repeticao');
+    document.getElementById('painelStatus').textContent = 'Leitura repetida — confira';
     aviso.classList.remove('hidden');
     tocarAlerta();
   } else {

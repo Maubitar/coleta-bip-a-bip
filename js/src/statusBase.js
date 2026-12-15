@@ -25,7 +25,7 @@ const dataCurta = (iso) => formatarDataHora(iso).slice(0, 16);
 // somenteProblemas: na Contagem não mostra o aviso verde, só o que pede atenção.
 export function htmlStatusBase(status, { somenteProblemas = false } = {}) {
   if (status.tipo === 'sem-base') {
-    return '<div class="aviso-base erro">⚠ BASE NÃO IMPORTADA — tudo vai cair como desconhecido.<small>Peça ao gerente para importar a base em Configurações.</small></div>';
+    return '<div class="aviso-base erro">BASE NÃO IMPORTADA — tudo vai cair como desconhecido.<small>Peça ao gerente para importar a base em Configurações.</small></div>';
   }
   if (status.tipo === 'antiga') {
     return `<div class="aviso-base atencao">Base importada em ${dataCurta(status.em)} — ${milhar(status.produtos)} produtos.<small>Ela tem ${status.dias} dias. Vale a pena reimportar do Onepet.</small></div>`;
@@ -34,7 +34,7 @@ export function htmlStatusBase(status, { somenteProblemas = false } = {}) {
     return `<div class="aviso-base atencao">Base com ${milhar(status.produtos)} produtos, sem data de importação registrada.<small>Reimporte do Onepet em Configurações para registrar a data.</small></div>`;
   }
   if (somenteProblemas) return '';
-  return `<div class="aviso-base ok">✓ Base importada em ${dataCurta(status.em)} — ${milhar(status.produtos)} produtos.</div>`;
+  return `<div class="aviso-base ok">Base importada em ${dataCurta(status.em)} — ${milhar(status.produtos)} produtos.</div>`;
 }
 
 export async function renderizarStatusBase(elementos, opcoes) {

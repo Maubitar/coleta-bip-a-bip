@@ -5,44 +5,49 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>Coleta Bip-a-Bip — Pet's Go</title>
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#0f1420">
+<meta name="theme-color" content="#1e3f90">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
 <div class="topbar">
-  <div class="brand">🐾 Coleta Bip-a-Bip<small>Pet's Go — inventário físico</small></div>
-  <div id="infoDispositivo" style="font-size:0.8rem;color:var(--text-dim)"></div>
+  <div class="brand"><span>Coleta Bip-a-Bip<small>Pet's Go — inventário físico</small></span></div>
+  <div id="infoDispositivo" style="font-size:0.95rem;color:var(--text-dim)"></div>
 </div>
 
 <div class="container">
   <div class="card" id="cardStatus">
     <h2>Status do dispositivo</h2>
-    <div id="statusBase">Carregando…</div>
+    <div id="statusBase"><span class="carregando">Carregando…</span></div>
     <div id="statusSessoesAbertas"></div>
   </div>
 
   <div class="card hidden" id="cardLembreteBackup" style="border-color:var(--warn)">
     <div class="row" style="align-items:center">
-      <div>⚠ Faz tempo que este dispositivo não tem um backup completo salvo. Avise o gerente.</div>
-      <a href="config.html" class="btn" style="flex:0 0 auto;text-decoration:none">Ir para Backup</a>
+      <div><i class="ic ic-alerta" aria-hidden="true"></i>Faz tempo que este dispositivo não tem um backup completo salvo. Avise o gerente.</div>
+      <a href="config.html" class="btn" style="flex:0 0 auto">Ir para Backup</a>
     </div>
   </div>
 
   <div class="menu-grid">
     <a class="menu-btn" href="coleta.html">
-      <div class="titulo">▶ Contagem (Coleta)</div>
+      <div class="quadro"><i class="ic ic-barras" aria-hidden="true"></i></div>
+      <div class="titulo">Contagem (Coleta)</div>
       <div class="desc">Iniciar ou continuar uma sessão de bipagem por setor.</div>
     </a>
     <a class="menu-btn" href="consolidador.html">
-      <div class="titulo">📊 Consolidador</div>
+      <div class="quadro"><i class="ic ic-grafico" aria-hidden="true"></i></div>
+      <div class="titulo">Consolidador</div>
       <div class="desc">Importar sessões finalizadas e gerar os arquivos finais para o Onepet.</div>
     </a>
     <a class="menu-btn" href="historico.html">
-      <div class="titulo">🕘 Histórico / Auditoria</div>
+      <div class="quadro"><i class="ic ic-relogio" aria-hidden="true"></i></div>
+      <div class="titulo">Histórico / Auditoria</div>
       <div class="desc">Consultar sessões deste dispositivo, reexportar arquivos.</div>
     </a>
     <a class="menu-btn" href="config.html">
-      <div class="titulo">⚙ Configurações</div>
+      <div class="quadro"><i class="ic ic-ajustes" aria-hidden="true"></i></div>
+      <div class="titulo">Configurações</div>
       <div class="desc">Base de produtos, nome do dispositivo, backup, preferências.</div>
     </a>
   </div>

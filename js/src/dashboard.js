@@ -57,7 +57,7 @@ function renderizarFonte() {
     <label class="opcao">
       <input type="checkbox" data-sessao="${esc(s.id)}" ${desmarcadas.has(s.id) ? '' : 'checked'}>
       <span><span class="pill ${esc(s.status)}">${esc(s.status)}</span> <b>${esc(s.setor)}</b> — ${esc(s.operador)} · ${formatarDataHora(s.inicio)}</span>
-    </label>`).join('') || '<p style="color:var(--text-dim)">Nenhuma sessão neste computador.</p>';
+    </label>`).join('') || '<p class="vazio-msg">Nenhuma sessão neste computador. Faça uma contagem ou importe os .zip no Consolidador.</p>';
   $('listaSessoes').querySelectorAll('[data-sessao]').forEach((el) => {
     el.addEventListener('change', () => {
       if (el.checked) desmarcadas.delete(el.dataset.sessao); else desmarcadas.add(el.dataset.sessao);
@@ -66,7 +66,7 @@ function renderizarFonte() {
   });
 }
 
-const tabela = (id, linhas, colunas, vazio = 'Sem dados.') => {
+const tabela = (id, linhas, colunas, vazio = 'Nada para mostrar nesta contagem.') => {
   $(id).innerHTML = linhas.join('') || `<tr><td colspan="${colunas}" style="color:var(--text-dim)">${vazio}</td></tr>`;
 };
 
@@ -97,7 +97,7 @@ async function renderizar() {
 
   const status = await obterStatusBase();
   let avisos = status.tipo === 'sem-base'
-    ? '<div class="aviso-base erro">⚠ BASE NÃO IMPORTADA neste computador.<small>Sem a base não há descrição, grupo, cobertura nem referência do Onepet. Importe em Configurações.</small></div>'
+    ? '<div class="aviso-base erro">BASE NÃO IMPORTADA neste computador.<small>Sem a base não há descrição, grupo, cobertura nem referência do Onepet. Importe em Configurações.</small></div>'
     : htmlStatusBase(status, { somenteProblemas: true });
   if (r.parcial) avisos += '<div class="aviso-base atencao">Valores PARCIAIS: há sessão ainda em andamento na soma.</div>';
   $('avisos').innerHTML = avisos;

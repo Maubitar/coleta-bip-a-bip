@@ -1,7 +1,20 @@
 // Gerado automaticamente a partir de js/src/config.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "cf3dbf2";
+  var BUILD = "82f4f89";
+
+  // js/src/marca.js
+  var img = new Image();
+  img.onload = () => {
+    document.querySelectorAll(".topbar .brand, .so-imprimir").forEach((el) => {
+      const logo = img.cloneNode();
+      logo.className = "logo";
+      el.prepend(logo);
+      el.classList.add("com-logo");
+    });
+  };
+  img.alt = "Pet's Go";
+  img.src = "logo-petsgo.png";
 
   // js/src/swRegistro.js
   var URL_PUBLICADA = "https://maubitar.github.io/coleta-bip-a-bip/";
@@ -722,7 +735,7 @@
   var dataCurta = (iso) => formatarDataHora(iso).slice(0, 16);
   function htmlStatusBase(status, { somenteProblemas = false } = {}) {
     if (status.tipo === "sem-base") {
-      return '<div class="aviso-base erro">⚠ BASE NÃO IMPORTADA — tudo vai cair como desconhecido.<small>Peça ao gerente para importar a base em Configurações.</small></div>';
+      return '<div class="aviso-base erro">BASE NÃO IMPORTADA — tudo vai cair como desconhecido.<small>Peça ao gerente para importar a base em Configurações.</small></div>';
     }
     if (status.tipo === "antiga") {
       return `<div class="aviso-base atencao">Base importada em ${dataCurta(status.em)} — ${milhar(status.produtos)} produtos.<small>Ela tem ${status.dias} dias. Vale a pena reimportar do Onepet.</small></div>`;
@@ -731,7 +744,7 @@
       return `<div class="aviso-base atencao">Base com ${milhar(status.produtos)} produtos, sem data de importação registrada.<small>Reimporte do Onepet em Configurações para registrar a data.</small></div>`;
     }
     if (somenteProblemas) return "";
-    return `<div class="aviso-base ok">✓ Base importada em ${dataCurta(status.em)} — ${milhar(status.produtos)} produtos.</div>`;
+    return `<div class="aviso-base ok">Base importada em ${dataCurta(status.em)} — ${milhar(status.produtos)} produtos.</div>`;
   }
   async function renderizarStatusBase(elementos, opcoes) {
     const html = htmlStatusBase(await obterStatusBase(), opcoes);
@@ -998,7 +1011,7 @@
   async function renderizarSetoresCustom() {
     const custom = await getConfig("setoresCustom", []);
     const div = document.getElementById("listaSetoresCustom");
-    div.innerHTML = custom.length ? custom.map((s, idx) => `<span class="pill finalizada" style="margin:0.2em">${s} <button data-remover="${idx}" class="ghost" style="padding:0 0.4em;font-size:0.7rem">✕</button></span>`).join("") : '<span style="color:var(--text-dim)">Nenhum setor adicional (usando os padrões: Depósito, Loja, Banho e Tosa, Outros).</span>';
+    div.innerHTML = custom.length ? custom.map((s, idx) => `<span class="pill finalizada" style="margin:0.2em">${s} <button data-remover="${idx}" class="ghost" style="padding:0 0.4em;font-size:0.95rem">✕</button></span>`).join("") : '<span style="color:var(--text-dim)">Nenhum setor adicional (usando os padrões: Depósito, Loja, Banho e Tosa, Outros).</span>';
     div.querySelectorAll("[data-remover]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const idx = Number(btn.getAttribute("data-remover"));

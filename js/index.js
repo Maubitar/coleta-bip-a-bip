@@ -134,7 +134,7 @@
   var dataCurta = (iso) => formatarDataHora(iso).slice(0, 16);
   function htmlStatusBase(status, { somenteProblemas = false } = {}) {
     if (status.tipo === "sem-base") {
-      return '<div class="aviso-base erro">⚠ BASE NÃO IMPORTADA — tudo vai cair como desconhecido.<small>Peça ao gerente para importar a base em Configurações.</small></div>';
+      return '<div class="aviso-base erro">BASE NÃO IMPORTADA — tudo vai cair como desconhecido.<small>Peça ao gerente para importar a base em Configurações.</small></div>';
     }
     if (status.tipo === "antiga") {
       return `<div class="aviso-base atencao">Base importada em ${dataCurta(status.em)} — ${milhar(status.produtos)} produtos.<small>Ela tem ${status.dias} dias. Vale a pena reimportar do Onepet.</small></div>`;
@@ -143,7 +143,7 @@
       return `<div class="aviso-base atencao">Base com ${milhar(status.produtos)} produtos, sem data de importação registrada.<small>Reimporte do Onepet em Configurações para registrar a data.</small></div>`;
     }
     if (somenteProblemas) return "";
-    return `<div class="aviso-base ok">✓ Base importada em ${dataCurta(status.em)} — ${milhar(status.produtos)} produtos.</div>`;
+    return `<div class="aviso-base ok">Base importada em ${dataCurta(status.em)} — ${milhar(status.produtos)} produtos.</div>`;
   }
   async function renderizarStatusBase(elementos, opcoes) {
     const html = htmlStatusBase(await obterStatusBase(), opcoes);
@@ -154,7 +154,20 @@
 
   // js/src/versao.js
   var VERSAO = "2.0.1";
-  var BUILD = "cf3dbf2";
+  var BUILD = "82f4f89";
+
+  // js/src/marca.js
+  var img = new Image();
+  img.onload = () => {
+    document.querySelectorAll(".topbar .brand, .so-imprimir").forEach((el) => {
+      const logo = img.cloneNode();
+      logo.className = "logo";
+      el.prepend(logo);
+      el.classList.add("com-logo");
+    });
+  };
+  img.alt = "Pet's Go";
+  img.src = "logo-petsgo.png";
 
   // js/src/swRegistro.js
   var URL_PUBLICADA = "https://maubitar.github.io/coleta-bip-a-bip/";
@@ -262,7 +275,7 @@
     const emAndamento = [...abertas, ...pausadas];
     const div = document.getElementById("statusSessoesAbertas");
     if (emAndamento.length > 0) {
-      div.innerHTML = '<p style="margin-top:0.8em">Sessões em andamento neste dispositivo:</p>' + emAndamento.map((s) => `<div>• <b>${s.setor}</b> — ${s.operador} (iniciada em ${formatarDataHora(s.inicio)}) <a href="coleta.html?sessao=${s.id}">continuar →</a></div>`).join("");
+      div.innerHTML = '<p style="margin-top:0.8em">Sessões em andamento neste dispositivo:</p>' + emAndamento.map((s) => `<div>• <b>${s.setor}</b> — ${s.operador} (iniciada em ${formatarDataHora(s.inicio)}) <a href="coleta.html?sessao=${s.id}">continuar</a></div>`).join("");
     }
   })();
 })();

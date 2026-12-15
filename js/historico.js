@@ -1,7 +1,20 @@
 // Gerado automaticamente a partir de js/src/historico.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "cf3dbf2";
+  var BUILD = "82f4f89";
+
+  // js/src/marca.js
+  var img = new Image();
+  img.onload = () => {
+    document.querySelectorAll(".topbar .brand, .so-imprimir").forEach((el) => {
+      const logo = img.cloneNode();
+      logo.className = "logo";
+      el.prepend(logo);
+      el.classList.add("com-logo");
+    });
+  };
+  img.alt = "Pet's Go";
+  img.src = "logo-petsgo.png";
 
   // js/src/swRegistro.js
   var URL_PUBLICADA = "https://maubitar.github.io/coleta-bip-a-bip/";
@@ -548,8 +561,8 @@
       <td>${s.setor}</td><td>${s.operador}</td>
       <td>${formatarDataHora(s.inicio)}</td><td>${formatarDataHora(s.fim)}</td>
       <td>${s.maquina}</td>
-      <td><button data-abrir="${s.id}" class="ghost">Abrir →</button></td>
-      <td><button data-excluir="${s.id}" class="danger">🗑️ Excluir</button></td>
+      <td><button data-abrir="${s.id}" class="ghost">Abrir</button></td>
+      <td><button data-excluir="${s.id}" class="danger"><i class="ic ic-lixeira" aria-hidden="true"></i>Excluir</button></td>
     </tr>
   `).join("") || '<tr><td colspan="8" style="color:var(--text-dim)">Nenhuma sessão encontrada.</td></tr>';
     document.querySelectorAll("[data-abrir]").forEach((btn) => {
@@ -605,7 +618,7 @@
   async function confirmarExclusaoSessao(sessao) {
     const avisoConsolidacao = '<p style="color:var(--danger)">O que já foi exportado (.zip) ou consolidado <b>não é desfeito</b> — isso só remove o registro local deste dispositivo.</p>';
     const confirmado = await abrirModal(`
-    <h3 style="color:var(--danger)">🗑️ Excluir esta sessão</h3>
+    <h3 style="color:var(--danger)"><i class="ic ic-lixeira" aria-hidden="true"></i>Excluir esta sessão</h3>
     <p style="color:var(--text-dim)">
       <b>${sessao.setor}</b> — ${sessao.operador} (${formatarDataHora(sessao.inicio)}, status: ${sessao.status})
     </p>

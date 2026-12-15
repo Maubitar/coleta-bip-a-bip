@@ -5,19 +5,20 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>Configurações — Bip-a-Bip</title>
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#0f1420">
+<meta name="theme-color" content="#1e3f90">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
 <div class="topbar">
-  <div class="brand">⚙ Configurações</div>
-  <div><a href="index.html" class="btn ghost" style="text-decoration:none">← Início</a></div>
+  <div class="brand"><span>Configurações</span></div>
+  <div><a href="index.html" class="btn ghost"><i class="ic ic-voltar" aria-hidden="true"></i>Início</a></div>
 </div>
 
 <div class="container">
   <div class="card" id="view-login">
-    <h2>🔒 Base de produtos e backup</h2>
-    <p id="loginInstrucao" style="color:var(--text-dim)">Carregando…</p>
+    <h2><i class="ic ic-cadeado" aria-hidden="true"></i>Base de produtos e backup</h2>
+    <p id="loginInstrucao" style="color:var(--text-dim)"><span class="carregando">Carregando…</span></p>
     <div class="field">
       <label id="lblSenha">Senha</label>
       <input type="password" id="inputSenha" autocomplete="off">
@@ -60,7 +61,7 @@
       </select>
     </div>
     <div class="field">
-      <label><input type="checkbox" id="checkTravarSetor" style="width:auto" checked> Travar troca de setor durante a sessão (recomendado)</label>
+      <label class="opcao"><input type="checkbox" id="checkTravarSetor" checked> Travar troca de setor durante a sessão (recomendado)</label>
     </div>
     <button id="btnSalvarPrefs" class="primary">Salvar preferências</button>
   </div>
@@ -72,7 +73,7 @@
   </div>
 
   <div class="card">
-    <h2>🔒 Senha da Área do Gerente</h2>
+    <h2><i class="ic ic-cadeado" aria-hidden="true"></i>Senha da Área do Gerente</h2>
     <p style="color:var(--text-dim)" id="statusSenhaGerente"></p>
     <div class="field hidden" id="campoSenhaAtualConfig">
       <label>Senha atual</label>

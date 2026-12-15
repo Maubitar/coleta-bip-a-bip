@@ -1,7 +1,20 @@
 // Gerado automaticamente a partir de js/src/corrigir.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "cf3dbf2";
+  var BUILD = "82f4f89";
+
+  // js/src/marca.js
+  var img = new Image();
+  img.onload = () => {
+    document.querySelectorAll(".topbar .brand, .so-imprimir").forEach((el) => {
+      const logo = img.cloneNode();
+      logo.className = "logo";
+      el.prepend(logo);
+      el.classList.add("com-logo");
+    });
+  };
+  img.alt = "Pet's Go";
+  img.src = "logo-petsgo.png";
 
   // js/src/swRegistro.js
   var URL_PUBLICADA = "https://maubitar.github.io/coleta-bip-a-bip/";
@@ -485,14 +498,14 @@
     if (produto) {
       const origem = produto.viaCorrecao ? "via correção já cadastrada" : "na base original";
       resultadoBusca.innerHTML = `
-      <div class="card" style="border-color:var(--accent)">
-        ✓ EAN <b>${escapar(ean)}</b> já resolve para <b>SKU ${escapar(produto.sku)}</b> — ${escapar(produto.descricao || "(sem descrição)")} (${origem}).
+      <div class="card" style="border-color:var(--ok)">
+        <i class="ic ic-ok" aria-hidden="true"></i> EAN <b>${escapar(ean)}</b> já resolve para <b>SKU ${escapar(produto.sku)}</b> — ${escapar(produto.descricao || "(sem descrição)")} (${origem}).
         <div style="margin-top:0.6em"><button id="btnCorrigirMesmoAssim" class="ghost">Não é esse o produto certo? Corrigir manualmente</button></div>
       </div>`;
       document.getElementById("btnCorrigirMesmoAssim").addEventListener("click", () => abrirBusca());
       cardBusca.classList.add("hidden");
     } else {
-      resultadoBusca.innerHTML = `<div class="card" style="border-color:var(--warn)">⚠ EAN <b>${escapar(ean)}</b> não encontrado — nem na base original, nem em correções já feitas. Busque o produto certo abaixo.</div>`;
+      resultadoBusca.innerHTML = `<div class="card" style="border-color:var(--warn)"><i class="ic ic-alerta" aria-hidden="true"></i> EAN <b>${escapar(ean)}</b> não encontrado — nem na base original, nem em correções já feitas. Busque o produto certo abaixo.</div>`;
       abrirBusca();
     }
   }

@@ -41,8 +41,8 @@ function renderizarLista() {
       <td>${s.setor}</td><td>${s.operador}</td>
       <td>${formatarDataHora(s.inicio)}</td><td>${formatarDataHora(s.fim)}</td>
       <td>${s.maquina}</td>
-      <td><button data-abrir="${s.id}" class="ghost">Abrir →</button></td>
-      <td><button data-excluir="${s.id}" class="danger">🗑\uFE0F Excluir</button></td>
+      <td><button data-abrir="${s.id}" class="ghost">Abrir</button></td>
+      <td><button data-excluir="${s.id}" class="danger"><i class="ic ic-lixeira" aria-hidden="true"></i>Excluir</button></td>
     </tr>
   `).join('') || '<tr><td colspan="8" style="color:var(--text-dim)">Nenhuma sessão encontrada.</td></tr>';
 
@@ -112,7 +112,7 @@ async function confirmarExclusaoSessao(sessao) {
   const avisoConsolidacao = '<p style="color:var(--danger)">O que já foi exportado (.zip) ou consolidado <b>não é desfeito</b> — isso só remove o registro local deste dispositivo.</p>';
 
   const confirmado = await abrirModal(`
-    <h3 style="color:var(--danger)">🗑\uFE0F Excluir esta sessão</h3>
+    <h3 style="color:var(--danger)"><i class="ic ic-lixeira" aria-hidden="true"></i>Excluir esta sessão</h3>
     <p style="color:var(--text-dim)">
       <b>${sessao.setor}</b> — ${sessao.operador} (${formatarDataHora(sessao.inicio)}, status: ${sessao.status})
     </p>

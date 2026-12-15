@@ -5,19 +5,20 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>Dashboard do Estoque — Bip-a-Bip</title>
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#0f1420">
+<meta name="theme-color" content="#1e3f90">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body class="pagina-dashboard">
 <div class="topbar">
-  <div class="brand">💰 Dashboard do Estoque</div>
-  <div><a href="consolidador.html" class="btn ghost" style="text-decoration:none">← Área do Gerente</a></div>
+  <div class="brand"><span>Dashboard do Estoque</span></div>
+  <div><a href="consolidador.html" class="btn ghost"><i class="ic ic-voltar" aria-hidden="true"></i>Área do Gerente</a></div>
 </div>
 
 <div class="container" id="view-login">
   <div class="card" style="max-width:420px;margin:2em auto">
-    <h2>🔒 Área do Gerente</h2>
-    <p id="loginInstrucao" style="color:var(--text-dim)">Carregando…</p>
+    <h2><i class="ic ic-cadeado" aria-hidden="true"></i>Área do Gerente</h2>
+    <p id="loginInstrucao" style="color:var(--text-dim)"><span class="carregando">Carregando…</span></p>
     <div class="field">
       <label id="lblSenha">Senha</label>
       <input type="password" id="inputSenha" autocomplete="off">
@@ -43,9 +44,9 @@
     <div id="listaSessoes"></div>
     <div id="infoConsolidado" style="color:var(--text-dim)"></div>
     <div class="row" style="margin-top:1em">
-      <button id="btnAtualizar">🔄 Atualizar</button>
-      <button id="btnExportarCSV">⬇ Exportar CSV</button>
-      <button id="btnImprimir">🖨️ PDF / Imprimir</button>
+      <button id="btnAtualizar"><i class="ic ic-atualizar" aria-hidden="true"></i>Atualizar</button>
+      <button id="btnExportarCSV"><i class="ic ic-baixar" aria-hidden="true"></i>Exportar CSV</button>
+      <button id="btnImprimir"><i class="ic ic-imprimir" aria-hidden="true"></i>PDF / Imprimir</button>
     </div>
   </div>
 
@@ -54,20 +55,26 @@
     <p id="cabecalhoImpressao"></p>
   </div>
 
-  <div id="avisos"></div>
+  <div id="avisos"><span class="carregando">Calculando…</span></div>
   <div class="card hidden" id="vazio">Nenhuma contagem para mostrar. Escolha outra fonte, ou faça uma sessão de contagem.</div>
 
   <div id="conteudo" class="hidden">
-    <div class="card destaque">
-      <div class="rotulo">Valor total do estoque contado a CUSTO <span class="pill pausada hidden" id="seloParcial">parcial</span></div>
-      <div class="valor-principal" id="vCusto"></div>
-      <div class="trio">
-        <div><div class="rotulo">A venda</div><div class="valor" id="vVenda"></div></div>
-        <div><div class="rotulo">Margem potencial</div><div class="valor" id="vMargem"></div></div>
-        <div><div class="rotulo">Margem %</div><div class="valor" id="vMargemPct"></div></div>
+    <div class="kpis">
+      <div class="card kpi principal">
+        <div class="rotulo">Estoque contado a CUSTO <span class="pill pausada hidden" id="seloParcial">parcial</span></div>
+        <div class="valor-principal" id="vCusto"></div>
       </div>
-      <p class="nota">Margem = venda menos custo, só dos itens que têm os dois cadastrados. % sobre o preço de venda.</p>
+      <div class="card kpi">
+        <div class="rotulo">A venda</div>
+        <div class="valor-principal" id="vVenda"></div>
+      </div>
+      <div class="card kpi">
+        <div class="rotulo">Margem potencial</div>
+        <div class="valor-principal" id="vMargem"></div>
+        <div class="valor" id="vMargemPct"></div>
+      </div>
     </div>
+    <p class="nota">Margem = venda menos custo, só dos itens que têm os dois cadastrados. % sobre o preço de venda.</p>
 
     <div class="card">
       <h2>Cobertura do balanço</h2>
@@ -81,49 +88,49 @@
 
     <div class="card">
       <h2>Valor por setor</h2>
-      <div class="tabela-scroll"><table><thead><tr><th>Setor</th><th>Unidades</th><th>A custo</th><th>A venda</th><th>Margem</th></tr></thead><tbody id="tSetor"></tbody></table></div>
+      <div class="tabela-scroll"><table class="c2 c3 c4 c5"><thead><tr><th>Setor</th><th>Unidades</th><th>A custo</th><th>A venda</th><th>Margem</th></tr></thead><tbody id="tSetor"></tbody></table></div>
     </div>
     <div class="card">
       <h2>Valor por Grupo linha</h2>
-      <div class="tabela-scroll"><table><thead><tr><th>Grupo linha</th><th>Unidades</th><th>A custo</th><th>A venda</th><th>Margem</th></tr></thead><tbody id="tGrupo"></tbody></table></div>
+      <div class="tabela-scroll"><table class="c2 c3 c4 c5"><thead><tr><th>Grupo linha</th><th>Unidades</th><th>A custo</th><th>A venda</th><th>Margem</th></tr></thead><tbody id="tGrupo"></tbody></table></div>
     </div>
     <div class="card">
       <h2>Valor por Sub grupo</h2>
-      <div class="tabela-scroll"><table><thead><tr><th>Grupo › Sub grupo</th><th>Unidades</th><th>A custo</th><th>A venda</th><th>Margem</th></tr></thead><tbody id="tSubGrupo"></tbody></table></div>
+      <div class="tabela-scroll"><table class="c2 c3 c4 c5"><thead><tr><th>Grupo › Sub grupo</th><th>Unidades</th><th>A custo</th><th>A venda</th><th>Margem</th></tr></thead><tbody id="tSubGrupo"></tbody></table></div>
     </div>
     <div class="card">
       <h2>Top 20 produtos por valor a custo</h2>
-      <div class="tabela-scroll"><table><thead><tr><th>#</th><th>SKU</th><th>Descrição</th><th>Qtd.</th><th>Custo unit.</th><th>A custo</th></tr></thead><tbody id="tTop"></tbody></table></div>
+      <div class="tabela-scroll"><table class="c4 c5 c6"><thead><tr><th>#</th><th>SKU</th><th>Descrição</th><th>Qtd.</th><th>Custo unit.</th><th>A custo</th></tr></thead><tbody id="tTop"></tbody></table></div>
     </div>
 
     <div class="card">
-      <h2>🎯 Prioridade de Ajuste</h2>
+      <h2><i class="ic ic-alvo" aria-hidden="true"></i>Prioridade de Ajuste</h2>
       <p class="nota">Ordenada pelo maior impacto em R$ de custo. Diferença é o resultado esperado de contar o estoque de verdade — a lista serve para decidir por onde começar.</p>
       <label class="opcao nao-imprimir"><input type="checkbox" id="checkNaoContados"> Incluir produtos com estoque no Onepet que ainda não foram contados</label>
-      <div class="tabela-scroll"><table><thead><tr><th>SKU</th><th>Descrição</th><th>Contado</th><th>Onepet</th><th>Dif. (un.)</th><th>Dif. (R$)</th><th>Setor</th></tr></thead><tbody id="tPrioridade"></tbody></table></div>
+      <div class="tabela-scroll"><table class="c3 c4 c5 c6"><thead><tr><th>SKU</th><th>Descrição</th><th>Contado</th><th>Onepet</th><th>Dif. (un.)</th><th>Dif. (R$)</th><th>Setor</th></tr></thead><tbody id="tPrioridade"></tbody></table></div>
       <p class="nota" id="notaPrioridade"></p>
     </div>
 
     <div class="card">
       <h2>Contados sem custo ou sem preço de venda</h2>
       <p class="nota">Sem custo, o item não entra no valor a custo; sem preço de venda, não entra no valor a venda; nos dois casos fica fora da margem. Vale completar no Onepet e reimportar.</p>
-      <div class="tabela-scroll"><table><thead><tr><th>SKU</th><th>Descrição</th><th>Qtd.</th><th>Falta cadastrar</th></tr></thead><tbody id="tSemPreco"></tbody></table></div>
+      <div class="tabela-scroll"><table class="c3"><thead><tr><th>SKU</th><th>Descrição</th><th>Qtd.</th><th>Falta cadastrar</th></tr></thead><tbody id="tSemPreco"></tbody></table></div>
     </div>
 
     <div class="card hidden" id="cardRepetidos">
       <h2>Código repetido no cadastro — revisar</h2>
       <p class="nota">O mesmo código de barras está em mais de um produto no Onepet. A leitura foi para o primeiro produto do arquivo: confira na prateleira antes de lançar.</p>
-      <div class="tabela-scroll"><table><thead><tr><th>SKU</th><th>Descrição</th><th>Qtd.</th></tr></thead><tbody id="tRepetidos"></tbody></table></div>
+      <div class="tabela-scroll"><table class="c3"><thead><tr><th>SKU</th><th>Descrição</th><th>Qtd.</th></tr></thead><tbody id="tRepetidos"></tbody></table></div>
     </div>
 
     <div class="card">
       <h2>Desconhecidos (EAN fora da base)</h2>
       <p id="resumoDesconhecidos"></p>
-      <div class="tabela-scroll"><table><thead><tr><th>EAN</th><th>Qtd.</th></tr></thead><tbody id="tDesconhecidos"></tbody></table></div>
+      <div class="tabela-scroll"><table class="c2"><thead><tr><th>EAN</th><th>Qtd.</th></tr></thead><tbody id="tDesconhecidos"></tbody></table></div>
     </div>
 
     <div class="card nao-imprimir">
-      <h2>📝 Resumo do Balanço</h2>
+      <h2><i class="ic ic-documento" aria-hidden="true"></i>Resumo do Balanço</h2>
       <textarea id="textoResumo" rows="14" readonly></textarea>
       <div class="row" style="margin-top:0.8em">
         <button id="btnCopiarResumo" class="primary">Copiar texto</button>
@@ -132,10 +139,10 @@
     </div>
 
     <div class="card nao-imprimir">
-      <h2>✅ Pronto para lançar no Onepet</h2>
+      <h2><i class="ic ic-ok" aria-hidden="true"></i>Pronto para lançar no Onepet</h2>
       <p class="nota" id="notaLancar"></p>
-      <button id="btnExportarOnepet" class="primary">⬇ Exportar lista (CSV)</button>
-      <div class="tabela-scroll" style="margin-top:0.8em"><table><thead><tr><th>SKU</th><th>Quantidade final</th><th>Descrição</th></tr></thead><tbody id="tLancar"></tbody></table></div>
+      <button id="btnExportarOnepet" class="primary"><i class="ic ic-baixar" aria-hidden="true"></i>Exportar lista (CSV)</button>
+      <div class="tabela-scroll" style="margin-top:0.8em"><table class="c2"><thead><tr><th>SKU</th><th>Quantidade final</th><th>Descrição</th></tr></thead><tbody id="tLancar"></tbody></table></div>
     </div>
   </div>
 </div>

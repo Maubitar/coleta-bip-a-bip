@@ -8,6 +8,7 @@
 // 3. Quem abre o app de uma pasta (file://) não tem Service Worker: o app compara a versão com
 //    a publicada na internet (se houver conexão) e avisa que a pasta está desatualizada.
 import { VERSAO, BUILD } from './versao.js';
+import './marca.js';
 
 export const URL_PUBLICADA = 'https://maubitar.github.io/coleta-bip-a-bip/';
 const INTERVALO_CHECAGEM_MS = 15 * 60 * 1000;
