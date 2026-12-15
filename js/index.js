@@ -153,7 +153,7 @@
   }
 
   // js/src/versao.js
-  var VERSAO = "2.0.1";
+  var VERSAO = "2.1.0";
   var BUILD = "3044bb1";
 
   // js/src/marca.js

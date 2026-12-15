@@ -15,7 +15,7 @@ Também é possível publicar este app no GitHub Pages (endereço público, ex.:
 
 ## Fluxo de uso
 
-1. **Configurações** → importar `base_produtos.csv` (colunas: `ean,sku,descricao,custo,venda` — aceita `45,90` ou `45.90`). Custo e venda são sigilosos: importar a base e exportar o backup pedem a senha do Gerente, e o `.zip` das sessões não leva preços (o Consolidador e o Dashboard aplicam os preços pela base do computador do gerente).
+1. **Configurações** → importar o relatório de produtos do Onepet, direto, sem abrir no Excel (também aceita a planilha simples `ean,sku,descricao,custo,venda`). Antes de gravar, a tela mostra 5 produtos lidos e a conferência do total de linhas. Custo e venda são sigilosos: importar a base e exportar o backup pedem a senha do Gerente, e o `.zip` das sessões não leva preços (o Consolidador e o Dashboard buscam os preços só na base do computador do gerente; preços em arquivos antigos são ignorados).
 2. **Contagem** → Nova Sessão (Operador + Setor) → bipar continuamente.
    - `ENTER` processa a leitura (o leitor sem fio já manda isso sozinho)
    - `BACKSPACE` (com o campo vazio) desfaz a última leitura
@@ -34,6 +34,20 @@ Também é possível publicar este app no GitHub Pages (endereço público, ex.:
 5. Abra `CONSOLIDADO_TOTAL_*.csv` e aplique manualmente no Onepet: SKU + quantidade final, um por um, na tela de ajuste.
 6. **Corrigir Código** (dentro da Área do Gerente, mesma senha): quando o código de barras físico do produto é diferente do EAN da nota fiscal, bipe o EAN físico → busque o produto certo por SKU/descrição → salva o mapeamento em `correcoes_ean.csv` (não mexe no `base_produtos.csv` original). A contagem passa a checar essa camada automaticamente antes de marcar como desconhecido.
 7. **Histórico** permite consultar sessões antigas e reexportar arquivos a qualquer momento.
+
+## Como o CSV do Onepet é lido
+
+- **Codificação**: UTF-8 (com ou sem BOM), ISO-8859-1/Windows-1252 e a antiga codificação DOS. Caractere inválido gera aviso.
+- **Formato**: vírgula, ponto e vírgula ou tabulação; aspas e quebras de linha do Windows ou Unix. Linha que não dá para ler é listada com o número e o motivo.
+- **Cabeçalho**: ignora maiúscula, acento e espaços sobrando. Sem `Cód`, `Código de barras`, `Nome`, `Preço Tabela` e `Custo`, nada é importado.
+- **Códigos**: sempre texto (zeros à esquerda ficam). Notação científica (`7,89E+12`, sinal de que passou pelo Excel) é recusada em vermelho.
+- **Preços**: vazio é "sem custo / sem venda", nunca zero escondido.
+- **Repetidos**: código de barras em mais de um produto fica com o primeiro do arquivo; os envolvidos aparecem como "código repetido" para revisar.
+- **Leitura no balcão**: se o código não for achado, tenta com/sem o zero à esquerda (EAN-13 x UPC de 12 dígitos), só quando há um único resultado, e anota no log.
+
+## Logo
+
+Coloque o arquivo **`logo-petsgo.png`** na pasta do app (ao lado do `index.html`) e publique. Ele aparece sozinho no cabeçalho e no PDF do Dashboard. Sem o arquivo, aparece o selo "PG" nas cores da marca.
 
 ## Senha da Área do Gerente
 
