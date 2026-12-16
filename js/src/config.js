@@ -6,6 +6,7 @@ import { toast, abrirModal } from './ui.js';
 import { exportarBackupAgora } from './backup.js';
 import { senhaGerenteConfigurada, definirSenhaGerente, verificarSenhaGerente } from './auth.js';
 import { normalizarBaseProdutos } from './baseProdutos.js';
+import { botaoLista, ligarBotoesDeLista } from './listaProblema.js';
 import { renderizarStatusBase } from './statusBase.js';
 import { montarGateSenha } from './authGate.js';
 
@@ -31,12 +32,13 @@ function avisosImportacao(r) {
   if (r.notacaoCientifica && r.notacaoCientifica.length) {
     html += `<div class="aviso-base erro">${n(r.notacaoCientifica.length)} produto(s) RECUSADO(S): o código está em notação científica (ex.: 7,89E+12).<small>Isso acontece quando o arquivo é aberto e salvo no Excel — os últimos dígitos se perdem. Exporte de novo do Onepet e importe o arquivo sem abrir no Excel.</small></div>`;
   }
-  const outros = [...(r.avisos || [])];
-  if (r.colunasAusentes && r.colunasAusentes.length) outros.push(`O arquivo não tem a(s) coluna(s) ${r.colunasAusentes.join(' e ')}.`);
+  // cada aviso que fala de produtos leva o botão da respectiva lista
+  const outros = (r.avisos || []).map((t) => [t, /caracteres|acentos/.test(t) ? 'quebrados' : '']);
+  if (r.colunasAusentes && r.colunasAusentes.length) outros.push([`O arquivo não tem a(s) coluna(s) ${r.colunasAusentes.join(' e ')}.`, '']);
   const outrasPuladas = (r.puladas || []).length - (r.notacaoCientifica || []).length;
-  if (outrasPuladas > 0) outros.push(`${n(outrasPuladas)} linha(s) não puderam ser lidas — veja os motivos abaixo.`);
-  if (r.ilegiveis && r.ilegiveis.length) outros.push(`${n(r.ilegiveis.length)} valor(es) ilegível(is) ficaram em branco ("sem custo"/"sem venda").`);
-  if (outros.length) html += `<div class="aviso-base atencao">${outros.map(esc).join('<br>')}</div>`;
+  if (outrasPuladas > 0) outros.push([`${n(outrasPuladas)} linha(s) não puderam ser lidas.`, 'naoLidas']);
+  if (r.ilegiveis && r.ilegiveis.length) outros.push([`${n(r.ilegiveis.length)} valor(es) ilegível(is) ficaram em branco ("sem custo"/"sem venda").`, 'ilegiveis']);
+  if (outros.length) html += `<div class="aviso-base atencao">${outros.map(([t, chave]) => `${esc(t)} ${chave ? botaoLista(chave, r.listas) : ''}`).join('<br>')}</div>`;
   return html;
 }
 
@@ -74,23 +76,35 @@ async function renderizarBase() {
     el.innerHTML = `<p style="color:var(--text-dim)">Este computador recebe a lista de produtos pronta do gestor (${n(info.totalSkus)} produtos, ${formatarDataHora(info.em)}). <b>Não precisa importar CSV aqui.</b></p>`;
     return;
   }
+  const listas = info.listas;
   const linhas = [
     ['Total de SKUs', info.totalSkus],
     ['Com custo', info.comCusto],
     ['Com preço de venda', info.comVenda],
-    ['Sem custo (vazio ou zero)', info.semCusto],
-    ['Sem preço de venda (vazio ou zero)', info.semVenda],
-    ['Inativos ignorados', info.inativosIgnorados],
+    ['Sem custo (vazio ou zero)', info.semCusto, 'semCusto'],
+    ['Sem preço de venda (vazio ou zero)', info.semVenda, 'semVenda'],
+    ['Estoque do Onepet negativo', (info.negativos || []).length, 'negativos'],
+    ['Inativos ignorados', info.inativosIgnorados, 'inativos'],
     ['Códigos de barras (total)', info.totalEans],
-    ['Códigos alternativos (EAN 2 a 4)', info.eansAlternativos],
-    ['Códigos de barras repetidos', (info.eansRepetidos || []).length],
-    ['Produtos sem código de barras que bipe', info.semCodigo],
+    ['Códigos alternativos (EAN 2 a 4)', info.eansAlternativos, 'alternativos'],
+    ['Códigos de barras repetidos', (info.eansRepetidos || []).length, 'repetidos'],
+    ['Produtos sem código de barras que bipe', info.semCodigo, 'semCodigo'],
   ];
+  // problemas que só aparecem quando existem
+  [['Linhas não lidas', (info.puladas || []).length, 'naoLidas'],
+    ['Linhas de SKU repetido', (info.skusRepetidos || []).length, 'skuRepetido'],
+    ['Valores ilegíveis', (info.ilegiveis || []).length, 'ilegiveis'],
+    ['Códigos em notação científica (recusados)', (info.notacaoCientifica || []).length, 'cientifico'],
+    ['Produtos sem nome', listas ? listas.semNome.length : 0, 'semNome'],
+    ['Linhas com acento ou caractere quebrado', listas ? listas.quebrados.length : 0, 'quebrados'],
+  ].forEach((l) => { if (l[1]) linhas.push(l); });
+  const semListas = listas ? '' : '<div class="aviso-base atencao">Para abrir as listas, importe o CSV do Onepet mais uma vez.<small>Esta importação foi feita antes desta versão.</small></div>';
   const leitura = info.codificacao ? ` · ${esc(info.codificacao)}, separado por ${esc(nomeSeparador(info.separador))}` : '';
   el.innerHTML = `<h3>Resumo da última importação</h3><p style="color:var(--text-dim)">${formatarDataHora(info.em)} — ${esc(info.arquivo)}${leitura}</p>` +
-    avisosImportacao(info) + conferencia(info) +
-    '<table class="tabela-resumo"><tbody>' + linhas.map(([r, v]) => `<tr><td>${r}</td><td class="num"><b>${n(v)}</b></td></tr>`).join('') + '</tbody></table>' +
-    tabelaAmostra(info.amostra) + detalhesImportacao(info);
+    semListas + avisosImportacao(info) + conferencia(info) +
+    '<div class="resumo-rolagem"><table class="tabela-resumo"><tbody>' + linhas.map(([r, v, chave]) => `<tr><td>${r}</td><td class="num"><b>${n(v)}</b></td><td>${chave ? botaoLista(chave, listas) : ''}</td></tr>`).join('') + '</tbody></table></div>' +
+    tabelaAmostra(info.amostra) + (listas ? '' : detalhesImportacao(info));
+  if (listas) ligarBotoesDeLista(el, listas);
 }
 
 async function iniciar() {
@@ -164,6 +178,7 @@ function confirmarImportacao(resultado, info) {
   `, {
     onAbrir(overlay, fechar) {
       overlay.querySelector('.modal-box').classList.add('larga');
+      ligarBotoesDeLista(overlay, info.listas);
       overlay.querySelector('[data-acao="sim"]').addEventListener('click', () => fechar(true));
       overlay.querySelector('[data-acao="nao"]').addEventListener('click', () => fechar(false));
     },
@@ -188,6 +203,7 @@ async function importarArquivo(file) {
   if (!resultado.produtos.length) {
     recusar('nenhum produto pôde ser lido.', 'A base anterior continua como estava.');
     alerta.innerHTML += avisosImportacao(info) + detalhesImportacao(info);
+    ligarBotoesDeLista(alerta, info.listas);
     return;
   }
 

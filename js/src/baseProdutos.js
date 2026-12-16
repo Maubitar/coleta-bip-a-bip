@@ -3,6 +3,7 @@
 //  - "simples": ean,sku,descricao,custo,venda (formato de teste / planilha manual)
 // A leitura do arquivo (codificação, separador, aspas) fica em leitura.js.
 import { limparCodigo, limparTexto, ehNotacaoCientifica, lerPreco, lerQuantidade } from './leitura.js';
+import { montarListas, temCaractereQuebrado } from './problemasBase.js';
 
 const OBRIGATORIAS_ONEPET = [['cod', 'Cód'], ['codigo de barras', 'Código de barras'], ['nome', 'Nome'], ['preco tabela', 'Preço Tabela'], ['custo', 'Custo']];
 const COLUNAS_EAN_ONEPET = ['codigo de barras', 'codigo de barras 2', 'codigo de barras 3', 'codigo de barras 4'];
@@ -20,14 +21,17 @@ function lerRegistro(linha, v, formato, ctx) {
   const sku = limparCodigo(onepet ? v['cod'] : v['sku']);
   const eans = (onepet ? COLUNAS_EAN_ONEPET : ['ean']).map((c) => limparCodigo(v[c])).filter(Boolean);
 
-  if (!sku) { ctx.puladas.push({ linha, motivo: onepet ? 'sem código interno (Cód)' : 'sem SKU', trecho: nome }); return null; }
+  const fornecedor = limparTexto(v['fornecedor']);
+  const ficha = { sku, ean: eans.join(' / '), fornecedor, grupo: limparTexto(v['grupo linha']) };
+
+  if (!sku) { ctx.puladas.push({ linha, motivo: onepet ? 'sem código interno (Cód)' : 'sem SKU', trecho: nome, ...ficha }); return null; }
   const cientifico = [sku, ...eans].find(ehNotacaoCientifica);
   if (cientifico) {
-    ctx.notacaoCientifica.push({ linha, sku, nome, codigo: cientifico });
-    ctx.puladas.push({ linha, motivo: 'código em notação científica (arquivo passou pelo Excel)', trecho: `${nome} — ${cientifico}` });
+    ctx.notacaoCientifica.push({ linha, sku, nome, codigo: cientifico, fornecedor, grupo: ficha.grupo });
+    ctx.puladas.push({ linha, motivo: 'código em notação científica (arquivo passou pelo Excel)', trecho: `${nome} — ${cientifico}`, ...ficha });
     return null;
   }
-  if (!onepet && !eans.length) { ctx.puladas.push({ linha, motivo: 'sem EAN', trecho: nome }); return null; }
+  if (!onepet && !eans.length) { ctx.puladas.push({ linha, motivo: 'sem EAN', trecho: nome, ...ficha }); return null; }
 
   const unicos = [...new Set(eans)];
   if (unicos.length < eans.length) ctx.mesmoEanNaLinha.push({ linha, sku, nome });
@@ -41,8 +45,11 @@ function lerRegistro(linha, v, formato, ctx) {
   if (est.ilegivel) ctx.ilegiveis.push({ linha, sku, nome, coluna: 'Estoque', texto: v['estoque'] });
   if (est.valor < 0) ctx.negativos.push({ sku, nome, estoque: est.valor });
 
+  // célula preenchida que não sobra nada depois de limpar: código inválido (só para explicar na lista)
+  const codigoInvalido = (onepet ? COLUNAS_EAN_ONEPET : ['ean']).map((c) => limparTexto(v[c])).filter((t) => t && !limparCodigo(t)).join(', ');
+
   return {
-    linha, sku,
+    linha, sku, fornecedor, codigoInvalido, estoqueLido: est.valor,
     descricao: nome,
     custo: preco('custo', 'Custo'),
     venda: preco(onepet ? 'preco tabela' : 'venda', onepet ? 'Preço Tabela' : 'Venda'),
@@ -107,6 +114,8 @@ function montarBase(registros, formato) {
   const semVenda = lista.filter((r) => !(r.venda > 0)).length;
   return {
     produtos,
+    porSku,
+    donos,
     skusRepetidos,
     linhasExtras,
     resumo: {
@@ -140,15 +149,32 @@ export function normalizarBaseProdutos(tabela) {
 
   const ctx = { puladas: [...tabela.puladas], notacaoCientifica: [], ilegiveis: [], negativos: [], mesmoEanNaLinha: [] };
   const registros = [];
-  let inativos = 0;
+  const inativos = [];
+  const quebrados = [];
   for (const { linha, v } of tabela.linhas) {
+    const ficha = () => ({
+      sku: limparCodigo(v['cod'] || v['sku']), ean: COLUNAS_EAN_ONEPET.concat('ean').map((c) => limparCodigo(v[c])).filter(Boolean).join(' / '),
+      nome: limparTexto(v['nome'] ?? v['descricao']), fornecedor: limparTexto(v['fornecedor']), grupo: limparTexto(v['grupo linha']),
+    });
+    const estragada = Object.keys(v).find((c) => temCaractereQuebrado(v[c]));
+    if (estragada) {
+      const coluna = tabela.cabecalho[tabela.chaves.indexOf(estragada)] || estragada;
+      quebrados.push({ ...ficha(), dado: `Linha ${linha}, coluna ${coluna}: ${limparTexto(v[estragada])}`, motivo: `Linha ${linha}: caractere quebrado na coluna ${coluna}` });
+    }
     const status = formato === 'onepet' ? limparTexto(v['status']).toLowerCase() : '';
-    if (status && status !== 'ativo') { inativos++; continue; }
+    if (status && status !== 'ativo') {
+      inativos.push({ ...ficha(), dado: `Status = ${limparTexto(v['status'])}`, motivo: `Linha ${linha}: inativo no Onepet` });
+      continue;
+    }
     const r = lerRegistro(linha, v, formato, ctx);
     if (r) registros.push(r);
   }
 
   const base = montarBase(registros, formato);
+  const listas = montarListas({
+    porSku: base.porSku, donos: base.donos, registros, inativos, quebrados, puladas: ctx.puladas,
+    notacaoCientifica: ctx.notacaoCientifica, skusRepetidos: base.skusRepetidos, ilegiveis: ctx.ilegiveis,
+  });
   const colunasAusentes = formato === 'onepet'
     ? [['estoque', 'Estoque'], ['status', 'Status']].filter(([c]) => !tabela.chaves.includes(c)).map(([, r]) => r)
     : [];
@@ -161,7 +187,8 @@ export function normalizarBaseProdutos(tabela) {
       // Conferência: linhasNoArquivo = totalSkus + inativos + puladas + skusRepetidos + linhasExtras
       linhasNoArquivo: tabela.totalLinhas,
       linhasVazias: tabela.vazias,
-      inativosIgnorados: inativos,
+      inativosIgnorados: inativos.length,
+      listas,
       puladas: ctx.puladas.sort((a, b) => a.linha - b.linha),
       skusRepetidos: base.skusRepetidos,
       linhasExtras: base.linhasExtras.length,

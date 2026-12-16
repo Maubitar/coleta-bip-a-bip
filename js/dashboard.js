@@ -1,7 +1,7 @@
 // Gerado automaticamente a partir de js/src/dashboard.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "1d1847e";
+  var BUILD = "6b59658";
 
   // js/src/marca.js
   function colocar(seletor, arquivo) {
@@ -327,6 +327,9 @@
     const d = new Date(iso);
     const p = (n) => String(n).padStart(2, "0");
     return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  }
+  function limparParaArquivo(texto) {
+    return String(texto || "SEM_NOME").normalize("NFD").replace(/[\u0300-\u036F]/g, "").replace(/[^a-zA-Z0-9]+/g, "_").replace(/^_+|_+$/g, "").toUpperCase() || "SEM_NOME";
   }
   function baixarArquivo(nome, conteudo, tipo = "text/csv;charset=utf-8") {
     const blob = new Blob(["\uFEFF" + conteudo], { type: tipo });
@@ -723,6 +726,185 @@
     }, 2600);
   }
 
+  // js/src/problemasBase.js
+  var TIPOS = {
+    semCusto: { titulo: "Sem custo (vazio ou zero)", ajuda: "O valor a custo destes produtos não entra na conta. Complete no Onepet e importe de novo." },
+    semVenda: { titulo: "Sem preço de venda (vazio ou zero)", ajuda: "O valor a venda destes produtos não entra na conta. Complete no Onepet e importe de novo." },
+    negativos: { titulo: "Estoque do Onepet negativo", ajuda: "O Onepet diz que há menos que zero. A contagem vai mostrar o número certo." },
+    inativos: { titulo: "Inativos ignorados", ajuda: "Estão inativos no Onepet e não entraram na base." },
+    alternativos: { titulo: "Códigos alternativos (EAN 2 a 4)", ajuda: "Segundo, terceiro ou quarto código do mesmo produto. Todos bipam.", unidade: ["código", "códigos"] },
+    repetidos: { titulo: "Códigos de barras repetidos", ajuda: "O mesmo código está em mais de um produto. Vale o primeiro do arquivo: confira na prateleira e corrija no Onepet.", unidade: ["código", "códigos"] },
+    semCodigo: { titulo: "Produtos sem código de barras que bipe", ajuda: "O leitor não encontra estes produtos. Veja o motivo de cada um." },
+    naoLidas: { titulo: "Linhas não lidas", ajuda: "Estas linhas do arquivo não entraram na base.", unidade: ["linha", "linhas"] },
+    skuRepetido: { titulo: "SKU repetido no arquivo", ajuda: "O mesmo SKU aparece em mais de uma linha. Valem os dados da primeira.", unidade: ["linha", "linhas"] },
+    ilegiveis: { titulo: "Valores ilegíveis", ajuda: "O valor não pôde ser lido e ficou em branco.", unidade: ["valor", "valores"] },
+    cientifico: { titulo: "Códigos em notação científica (recusados)", ajuda: "O arquivo passou pelo Excel e o código se perdeu. Exporte de novo do Onepet." },
+    semNome: { titulo: "Produtos sem nome", ajuda: "Na contagem aparecem sem descrição. Complete no Onepet." },
+    quebrados: { titulo: "Linhas com acento ou caractere quebrado", ajuda: "O texto saiu estragado. Vale corrigir no Onepet e exportar de novo.", unidade: ["linha", "linhas"] }
+  };
+  function contarUnidade(chave, n) {
+    const [um, varios] = TIPOS[chave].unidade || ["produto", "produtos"];
+    return `${n.toLocaleString("pt-BR")} ${n === 1 ? um : varios}`;
+  }
+  var aspasCSV = (s) => /[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  var textoFixo = (v) => `="${v.replace(/"/g, '""')}"`;
+  var celula = (v, comoCodigo) => {
+    const s = String(v ?? "").replace(/[\r\n\t]+/g, " ");
+    if (!s) return "";
+    return aspasCSV(comoCodigo || /^[=+\-@]/.test(s) ? textoFixo(s) : s);
+  };
+  function csvDaLista(linhas) {
+    const corpo = linhas.map((l) => [celula(l.sku, true), celula(l.ean, true), celula(l.nome), celula(l.fornecedor), celula(l.grupo), celula(l.motivo)].join(";"));
+    return ["SKU;Código de barras;Nome;Fornecedor;Grupo;Motivo", ...corpo].join("\r\n") + "\r\n";
+  }
+
+  // js/src/listaProblema.js
+  var COLUNAS = [["sku", "SKU"], ["ean", "Código de barras"], ["nome", "Nome"], ["fornecedor", "Fornecedor"], ["grupo", "Grupo"], ["dado", "Problema"]];
+  var comparar = (a, b) => String(a).localeCompare(String(b), "pt-BR", { numeric: true, sensitivity: "base" });
+  function abrirLista(chave, itens, { contados = null } = {}) {
+    const tipo = TIPOS[chave];
+    const emGrupos = chave === "repetidos";
+    const grupos = itens.map((i) => emGrupos ? i.linhas : [i]);
+    const estado = { busca: "", coluna: null, sentido: 1, soContados: !!contados };
+    const overlay = document.createElement("div");
+    overlay.className = "lista-overlay";
+    overlay.innerHTML = `<div class="lista-caixa" role="dialog" aria-modal="true" aria-label="${escapar(tipo.titulo)}">
+    <div class="so-imprimir"><img class="logo" src="icons/logo-cabecalho.png" alt="Pet's Go"><p>Impresso em ${escapar((/* @__PURE__ */ new Date()).toLocaleString("pt-BR"))}</p></div>
+    <h2>${escapar(tipo.titulo)}</h2>
+    <p class="lista-contagem" aria-live="polite"></p>
+    <p class="nota">${escapar(tipo.ajuda)}</p>
+    ${contados ? `<label class="opcao nao-imprimir"><input type="checkbox" data-so-contados checked> Só os que foram contados (${contados.size})</label>` : ""}
+    <div class="row nao-imprimir lista-acoes">
+      <input type="search" data-busca placeholder="Procurar por SKU, nome ou código" autocomplete="off">
+      <button data-csv class="primary"><i class="ic ic-baixar" aria-hidden="true"></i>Exportar CSV</button>
+      <button data-imprimir><i class="ic ic-imprimir" aria-hidden="true"></i>Imprimir</button>
+      <button data-fechar class="ghost">Fechar</button>
+    </div>
+    <div class="tabela-scroll"><table><thead><tr>${COLUNAS.map(([k, rotulo]) => `<th data-col="${k}" tabindex="0" role="button">${rotulo}</th>`).join("")}</tr></thead><tbody></tbody></table></div>
+  </div>`;
+    document.body.appendChild(overlay);
+    document.body.classList.add("lista-aberta");
+    const corpo = overlay.querySelector("tbody");
+    let visiveis = [];
+    function desenhar() {
+      const termo = chaveTexto(estado.busca);
+      visiveis = grupos.filter((g) => (!estado.soContados || g.some((l) => contados.has(l.sku))) && (!termo || g.some((l) => chaveTexto(`${l.sku} ${l.nome} ${l.ean}`).includes(termo))));
+      if (estado.coluna) visiveis.sort((a, b) => estado.sentido * comparar(a[0][estado.coluna], b[0][estado.coluna]));
+      corpo.innerHTML = visiveis.map((g, i) => g.map((l, j) => `<tr class="${emGrupos && i % 2 ? "grupo-par" : ""}${j === 0 ? " grupo-inicio" : ""}">
+      <td>${escapar(l.sku)}</td>${emGrupos ? j === 0 ? `<td rowspan="${g.length}"><b>${escapar(l.ean)}</b></td>` : "" : `<td>${escapar(l.ean)}</td>`}
+      <td>${escapar(l.nome)}</td><td>${escapar(l.fornecedor)}</td><td>${escapar(l.grupo)}</td><td>${escapar(l.dado)}</td></tr>`).join("")).join("") || '<tr><td colspan="6">Nenhum produto com esse filtro.</td></tr>';
+      const todos = contarUnidade(chave, grupos.length);
+      const produtos2 = emGrupos ? `, usados por ${new Set(grupos.flat().map((l) => l.sku)).size} produtos` : "";
+      overlay.querySelector(".lista-contagem").textContent = visiveis.length === grupos.length ? `${todos}${produtos2}` : `Mostrando ${contarUnidade(chave, visiveis.length)} de ${grupos.length.toLocaleString("pt-BR")}`;
+      overlay.querySelectorAll("th[data-col]").forEach((th) => {
+        th.setAttribute("aria-sort", th.dataset.col !== estado.coluna ? "none" : estado.sentido > 0 ? "ascending" : "descending");
+      });
+    }
+    function fechar() {
+      overlay.remove();
+      window.removeEventListener("keydown", aoTeclar, true);
+      if (!document.querySelector(".lista-overlay")) document.body.classList.remove("lista-aberta");
+    }
+    function aoTeclar(ev) {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+        fechar();
+      }
+    }
+    window.addEventListener("keydown", aoTeclar, true);
+    const ordenar = (th) => {
+      estado.sentido = estado.coluna === th.dataset.col ? -estado.sentido : 1;
+      estado.coluna = th.dataset.col;
+      desenhar();
+    };
+    overlay.querySelectorAll("th[data-col]").forEach((th) => {
+      th.addEventListener("click", () => ordenar(th));
+      th.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          ordenar(th);
+        }
+      });
+    });
+    overlay.querySelector("[data-busca]").addEventListener("input", (ev) => {
+      estado.busca = ev.target.value;
+      desenhar();
+    });
+    const caixa = overlay.querySelector("[data-so-contados]");
+    if (caixa) caixa.addEventListener("change", () => {
+      estado.soContados = caixa.checked;
+      desenhar();
+    });
+    overlay.querySelector("[data-csv]").addEventListener("click", () => {
+      baixarArquivo(`BASE_${limparParaArquivo(tipo.titulo)}_${carimboArquivo()}.csv`, csvDaLista(visiveis.flat()));
+    });
+    overlay.querySelector("[data-imprimir]").addEventListener("click", () => window.print());
+    overlay.querySelector("[data-fechar]").addEventListener("click", fechar);
+    desenhar();
+    overlay.querySelector("[data-fechar]").focus();
+  }
+
+  // js/src/avisoValores.js
+  var CASOS = [
+    ["semCusto", "sem custo", "custo", "Custo"],
+    ["semVenda", "sem preço de venda", "venda", "Venda"]
+  ];
+  function linhasDaLista(chave, campo2, rotulo, contados, produtos2, daImportacao) {
+    const porSku = /* @__PURE__ */ new Map();
+    produtos2.forEach((p) => {
+      const x = porSku.get(p.sku) || { p, eans: [] };
+      if (!String(p.ean).startsWith("SEM-EAN:")) x.eans.push(p.ean);
+      porSku.set(p.sku, x);
+    });
+    const prontas = new Map((daImportacao || []).map((l) => [l.sku, l]));
+    const doBalanco = contados.map((c) => {
+      if (prontas.has(c.sku)) return prontas.get(c.sku);
+      const x = porSku.get(c.sku) || { p: {}, eans: [] };
+      const v = x.p[campo2];
+      return {
+        sku: c.sku,
+        ean: x.eans.join(" / "),
+        nome: c.descricao || x.p.descricao || "",
+        fornecedor: "",
+        grupo: x.p.grupoLinha || "",
+        dado: x.p.sku ? `${rotulo} = ${v === null || v === void 0 ? "vazio" : v}` : "Fora da base deste computador",
+        motivo: rotulo === "Custo" ? "Sem custo" : "Sem preço de venda"
+      };
+    });
+    const jaEstao = new Set(doBalanco.map((l) => l.sku));
+    return [...doBalanco, ...(daImportacao || []).filter((l) => !jaEstao.has(l.sku))];
+  }
+  async function mostrarAvisoValores(blocos, resultado2, produtos2) {
+    const info = await getConfig("baseImportInfo", null);
+    const listas = info && info.listas || {};
+    let html = "";
+    if (info && info.origem === "nuvem") {
+      if (resultado2.semCusto.length || resultado2.semVenda.length) {
+        html = '<div class="aviso-base atencao">Este computador tem a lista de produtos sem preços: os valores em R$ estão incompletos aqui.<small>Veja os valores no computador do gestor, onde o CSV do Onepet foi importado. A contagem segue normal.</small></div>';
+      }
+    } else {
+      html = CASOS.map(([chave, texto]) => {
+        const n = resultado2[chave].length;
+        if (!n) return "";
+        return `<div class="aviso-base atencao">${n === 1 ? "1 produto contado está" : `${n.toLocaleString("pt-BR")} produtos contados estão`} ${texto}: o valor em R$ está incompleto.
+        <button type="button" class="ghost ver-lista nao-imprimir" data-valores="${chave}">Ver quais são</button>
+        <small>É só um aviso: você pode continuar normalmente. Para completar, corrija no Onepet e importe o CSV de novo.</small></div>`;
+      }).join("");
+    }
+    blocos.filter(Boolean).forEach((bloco) => {
+      bloco.innerHTML = html;
+      bloco.querySelectorAll("[data-valores]").forEach((botao) => {
+        const [chave, , campo2, rotulo] = CASOS.find((c) => c[0] === botao.dataset.valores);
+        botao.addEventListener("click", () => abrirLista(
+          chave,
+          linhasDaLista(chave, campo2, rotulo, resultado2[chave], produtos2, listas[chave]),
+          { contados: new Set(resultado2[chave].map((l) => l.sku)) }
+        ));
+      });
+    });
+  }
+
   // js/src/dashboard.js
   var MAX_PRIORIDADE_TELA = 500;
   var MAX_PRIORIDADE_IMPRESSAO = 50;
@@ -829,8 +1011,9 @@
     const estranhos = avisosContagem(sessoes, produtos);
     if (fonte === "automatico" && automatico.zipDeOutroBalanco) estranhos.push(`${automatico.zipDeOutroBalanco} arquivo(s) .zip de um balanço anterior ficaram de fora.`);
     if (estranhos.length) avisos += `<div class="aviso-base atencao">Vale conferir:<small>${estranhos.map(escapar).join("<br>")}</small></div>`;
-    $("avisos").innerHTML = avisos;
+    $("avisos").innerHTML = `${avisos}<div id="avisoValoresTopo"></div>`;
     if (!temAlgo) return;
+    await mostrarAvisoValores([$("avisoValoresTopo"), $("avisoValoresPrioridade")], r, produtos);
     $("seloParcial").classList.toggle("hidden", !r.parcial);
     $("vCusto").textContent = formatarMoeda(r.totais.custo);
     $("vVenda").textContent = formatarMoeda(r.totais.venda);

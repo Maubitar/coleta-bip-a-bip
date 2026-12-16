@@ -8,6 +8,7 @@ import { carregarSessoesDoDispositivo, carregarConsolidadoAutomatico, obterConso
 import { obterStatusBase, htmlStatusBase } from './statusBase.js';
 import { formatarMoeda, formatarDataHora, baixarArquivo, carimboArquivo, escapar as esc } from './util.js';
 import { toast } from './ui.js';
+import { mostrarAvisoValores } from './avisoValores.js';
 
 const MAX_PRIORIDADE_TELA = 500;
 const MAX_PRIORIDADE_IMPRESSAO = 50;
@@ -134,8 +135,9 @@ async function renderizar() {
   const estranhos = avisosContagem(sessoes, produtos);
   if (fonte === 'automatico' && automatico.zipDeOutroBalanco) estranhos.push(`${automatico.zipDeOutroBalanco} arquivo(s) .zip de um balanço anterior ficaram de fora.`);
   if (estranhos.length) avisos += `<div class="aviso-base atencao">Vale conferir:<small>${estranhos.map(esc).join('<br>')}</small></div>`;
-  $('avisos').innerHTML = avisos;
+  $('avisos').innerHTML = `${avisos}<div id="avisoValoresTopo"></div>`;
   if (!temAlgo) return;
+  await mostrarAvisoValores([$('avisoValoresTopo'), $('avisoValoresPrioridade')], r, produtos);
 
   $('seloParcial').classList.toggle('hidden', !r.parcial);
   $('vCusto').textContent = formatarMoeda(r.totais.custo);

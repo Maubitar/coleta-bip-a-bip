@@ -1,7 +1,7 @@
 // Gerado automaticamente a partir de js/src/config.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "1d1847e";
+  var BUILD = "6b59658";
 
   // js/src/marca.js
   function colocar(seletor, arquivo) {
@@ -171,8 +171,8 @@
     } else {
       n2 = /^[1-9]\d{0,2}(\.\d{3})+$/.test(s) ? s.replace(/\./g, "") : s;
     }
-    const numero = Number(n2);
-    return Number.isFinite(numero) ? { valor: numero, ilegivel: false } : { valor: null, ilegivel: true };
+    const numero2 = Number(n2);
+    return Number.isFinite(numero2) ? { valor: numero2, ilegivel: false } : { valor: null, ilegivel: true };
   }
   function lerQuantidade(valor) {
     const s = String(valor ?? "").replace(INVISIVEIS, "").replace(/\s+/g, "");
@@ -181,8 +181,8 @@
     let n2 = s;
     if (s.includes(",")) n2 = s.replace(/\./g, "").replace(",", ".");
     else if ((s.match(/\./g) || []).length > 1) n2 = s.replace(/\./g, "");
-    const numero = Number(n2);
-    return Number.isFinite(numero) ? { valor: numero, ilegivel: false } : { valor: null, ilegivel: true };
+    const numero2 = Number(n2);
+    return Number.isFinite(numero2) ? { valor: numero2, ilegivel: false } : { valor: null, ilegivel: true };
   }
   function separarCampos(linha, sep, aspaFinalLiteral = false) {
     const campos = [];
@@ -271,7 +271,7 @@
         vazias++;
         continue;
       }
-      const numero = i + 1;
+      const numero2 = i + 1;
       total++;
       let r = separarCampos(linha, separador);
       if (!serve(r)) {
@@ -293,7 +293,7 @@
       }
       if (!serve(r)) {
         puladas.push({
-          linha: numero,
+          linha: numero2,
           motivo: r.aberto ? "aspas abertas e não fechadas" : r.campos.length > colunas ? "colunas a mais que o cabeçalho" : "colunas a menos que o cabeçalho",
           trecho: linha.slice(0, 80)
         });
@@ -303,7 +303,7 @@
       chaves.forEach((chave, idx) => {
         if (!(chave in v)) v[chave] = r.campos[idx] ?? "";
       });
-      boas.push({ linha: numero, v });
+      boas.push({ linha: numero2, v });
     }
     return { cabecalho, chaves, linhas: boas, puladas, vazias, titulos, separador, totalLinhas: total };
   }
@@ -447,6 +447,9 @@
     const p = (n2) => String(n2).padStart(2, "0");
     return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
   }
+  function limparParaArquivo(texto) {
+    return String(texto || "SEM_NOME").normalize("NFD").replace(/[\u0300-\u036F]/g, "").replace(/[^a-zA-Z0-9]+/g, "_").replace(/^_+|_+$/g, "").toUpperCase() || "SEM_NOME";
+  }
   var CHAVE_DISPOSITIVO = "bipabip_maquina_id";
   function nomeDispositivoPadrao() {
     let existente = null;
@@ -559,6 +562,141 @@
     return hash === hashArmazenado;
   }
 
+  // js/src/problemasBase.js
+  var numero = (v) => v.toLocaleString("pt-BR", { maximumFractionDigits: 3 });
+  var valorLido = (rotulo, v) => `${rotulo} = ${v === null || v === void 0 ? "vazio" : numero(v)}`;
+  var temCaractereQuebrado = (t) => /[�\u0080-\u009F]|Ã[\u0080-¿]|Â[ -¿]|ï¿½/.test(String(t ?? ""));
+  var TIPOS = {
+    semCusto: { titulo: "Sem custo (vazio ou zero)", ajuda: "O valor a custo destes produtos não entra na conta. Complete no Onepet e importe de novo." },
+    semVenda: { titulo: "Sem preço de venda (vazio ou zero)", ajuda: "O valor a venda destes produtos não entra na conta. Complete no Onepet e importe de novo." },
+    negativos: { titulo: "Estoque do Onepet negativo", ajuda: "O Onepet diz que há menos que zero. A contagem vai mostrar o número certo." },
+    inativos: { titulo: "Inativos ignorados", ajuda: "Estão inativos no Onepet e não entraram na base." },
+    alternativos: { titulo: "Códigos alternativos (EAN 2 a 4)", ajuda: "Segundo, terceiro ou quarto código do mesmo produto. Todos bipam.", unidade: ["código", "códigos"] },
+    repetidos: { titulo: "Códigos de barras repetidos", ajuda: "O mesmo código está em mais de um produto. Vale o primeiro do arquivo: confira na prateleira e corrija no Onepet.", unidade: ["código", "códigos"] },
+    semCodigo: { titulo: "Produtos sem código de barras que bipe", ajuda: "O leitor não encontra estes produtos. Veja o motivo de cada um." },
+    naoLidas: { titulo: "Linhas não lidas", ajuda: "Estas linhas do arquivo não entraram na base.", unidade: ["linha", "linhas"] },
+    skuRepetido: { titulo: "SKU repetido no arquivo", ajuda: "O mesmo SKU aparece em mais de uma linha. Valem os dados da primeira.", unidade: ["linha", "linhas"] },
+    ilegiveis: { titulo: "Valores ilegíveis", ajuda: "O valor não pôde ser lido e ficou em branco.", unidade: ["valor", "valores"] },
+    cientifico: { titulo: "Códigos em notação científica (recusados)", ajuda: "O arquivo passou pelo Excel e o código se perdeu. Exporte de novo do Onepet." },
+    semNome: { titulo: "Produtos sem nome", ajuda: "Na contagem aparecem sem descrição. Complete no Onepet." },
+    quebrados: { titulo: "Linhas com acento ou caractere quebrado", ajuda: "O texto saiu estragado. Vale corrigir no Onepet e exportar de novo.", unidade: ["linha", "linhas"] }
+  };
+  function contarUnidade(chave, n2) {
+    const [um, varios] = TIPOS[chave].unidade || ["produto", "produtos"];
+    return `${n2.toLocaleString("pt-BR")} ${n2 === 1 ? um : varios}`;
+  }
+  function montarListas({ porSku, donos, registros, inativos, puladas, notacaoCientifica, skusRepetidos, ilegiveis, quebrados }) {
+    const codigos = /* @__PURE__ */ new Map();
+    registros.forEach((r) => {
+      const s = codigos.get(r.sku) || /* @__PURE__ */ new Set();
+      r.eans.forEach((e) => s.add(e));
+      codigos.set(r.sku, s);
+    });
+    const vencidos = /* @__PURE__ */ new Map();
+    donos.forEach((skus, ean) => {
+      const lista2 = vencidos.get(skus[0]) || [];
+      lista2.push(ean);
+      vencidos.set(skus[0], lista2);
+    });
+    const ficha = (r, extra) => ({
+      sku: r.sku || "",
+      ean: [...codigos.get(r.sku) || []].join(" / "),
+      nome: r.descricao || "",
+      fornecedor: r.fornecedor || "",
+      grupo: r.grupoLinha || "",
+      ...extra
+    });
+    const ilegivel = (sku, coluna) => ilegiveis.find((i) => i.sku === sku && i.coluna === coluna);
+    const listas = Object.fromEntries(Object.keys(TIPOS).map((k) => [k, []]));
+    porSku.forEach((r) => {
+      if (!(r.custo > 0)) {
+        const x = ilegivel(r.sku, "Custo");
+        listas.semCusto.push(ficha(r, { dado: x ? `Custo = "${x.texto}" (ilegível)` : valorLido("Custo", r.custo), motivo: "Sem custo" }));
+      }
+      if (!(r.venda > 0)) {
+        const x = ilegivel(r.sku, "Preço Tabela") || ilegivel(r.sku, "Venda");
+        listas.semVenda.push(ficha(r, { dado: x ? `Venda = "${x.texto}" (ilegível)` : valorLido("Venda", r.venda), motivo: "Sem preço de venda" }));
+      }
+      if (!r.descricao) listas.semNome.push(ficha(r, { dado: "Nome vazio", motivo: "Nome vazio" }));
+      if (vencidos.has(r.sku)) {
+        vencidos.get(r.sku).slice(1).forEach((ean) => listas.alternativos.push({
+          ...ficha(r, { dado: `Código principal: ${vencidos.get(r.sku)[0]}`, motivo: "Código alternativo do produto" }),
+          ean
+        }));
+        return;
+      }
+      const meus = [...codigos.get(r.sku) || []];
+      let motivo;
+      if (meus.length) motivo = `Código repetido: ${meus.map((e) => `${e} ficou com o SKU ${donos.get(e)[0]}`).join("; ")}`;
+      else if (r.codigoInvalido) motivo = `Código inválido no cadastro: ${r.codigoInvalido}`;
+      else motivo = "Código de barras vazio no cadastro";
+      listas.semCodigo.push(ficha(r, { dado: motivo, motivo }));
+    });
+    registros.forEach((r) => {
+      const n2 = r.estoqueLido;
+      if (n2 < 0) listas.negativos.push(ficha(r, { dado: valorLido("Estoque", n2), motivo: "Estoque negativo no Onepet" }));
+    });
+    donos.forEach((skus, ean) => {
+      if (skus.length < 2) return;
+      listas.repetidos.push({
+        ean,
+        linhas: skus.map((sku, i) => {
+          let situacao = "VENCEU: é este produto que o código bipa";
+          if (i > 0) {
+            const outro = (vencidos.get(sku) || [])[0];
+            situacao = outro ? `Perdeu este código; ainda bipa pelo código ${outro}` : "Perdeu: ficou SEM código que bipe";
+          }
+          return { ...ficha(porSku.get(sku), { dado: situacao, motivo: situacao }), ean };
+        })
+      });
+    });
+    listas.inativos = inativos;
+    listas.naoLidas = puladas.map((p) => ({
+      sku: p.sku || "",
+      ean: p.ean || "",
+      nome: p.trecho || "",
+      fornecedor: p.fornecedor || "",
+      grupo: p.grupo || "",
+      dado: `Linha ${p.linha}: ${p.motivo}`,
+      motivo: `Linha ${p.linha}: ${p.motivo}`
+    }));
+    listas.cientifico = notacaoCientifica.map((c) => ({
+      sku: c.sku,
+      ean: c.codigo,
+      nome: c.nome,
+      fornecedor: c.fornecedor || "",
+      grupo: c.grupo || "",
+      dado: `Linha ${c.linha}: código ${c.codigo}`,
+      motivo: `Linha ${c.linha}: código em notação científica`
+    }));
+    listas.skuRepetido = skusRepetidos.map((s) => ({
+      ...ficha(porSku.get(s.sku), { dado: `Linha ${s.linha}: SKU repetido`, motivo: `Linha ${s.linha}: SKU repetido` }),
+      nome: s.nome
+    }));
+    listas.ilegiveis = ilegiveis.map((i) => ({
+      sku: i.sku,
+      ean: [...codigos.get(i.sku) || []].join(" / "),
+      nome: i.nome,
+      fornecedor: (porSku.get(i.sku) || {}).fornecedor || "",
+      grupo: (porSku.get(i.sku) || {}).grupoLinha || "",
+      dado: `Linha ${i.linha}: ${i.coluna} = "${i.texto}"`,
+      motivo: `Linha ${i.linha}: valor ilegível na coluna ${i.coluna}`
+    }));
+    listas.quebrados = quebrados;
+    return listas;
+  }
+  var aspasCSV = (s) => /[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  var textoFixo = (v) => `="${v.replace(/"/g, '""')}"`;
+  var celula = (v, comoCodigo) => {
+    const s = String(v ?? "").replace(/[\r\n\t]+/g, " ");
+    if (!s) return "";
+    return aspasCSV(comoCodigo || /^[=+\-@]/.test(s) ? textoFixo(s) : s);
+  };
+  function csvDaLista(linhas) {
+    const corpo = linhas.map((l) => [celula(l.sku, true), celula(l.ean, true), celula(l.nome), celula(l.fornecedor), celula(l.grupo), celula(l.motivo)].join(";"));
+    return ["SKU;Código de barras;Nome;Fornecedor;Grupo;Motivo", ...corpo].join("\r\n") + "\r\n";
+  }
+
   // js/src/baseProdutos.js
   var OBRIGATORIAS_ONEPET = [["cod", "Cód"], ["codigo de barras", "Código de barras"], ["nome", "Nome"], ["preco tabela", "Preço Tabela"], ["custo", "Custo"]];
   var COLUNAS_EAN_ONEPET = ["codigo de barras", "codigo de barras 2", "codigo de barras 3", "codigo de barras 4"];
@@ -572,18 +710,20 @@
     const nome = limparTexto(onepet ? v["nome"] : v["descricao"]);
     const sku = limparCodigo(onepet ? v["cod"] : v["sku"]);
     const eans = (onepet ? COLUNAS_EAN_ONEPET : ["ean"]).map((c) => limparCodigo(v[c])).filter(Boolean);
+    const fornecedor = limparTexto(v["fornecedor"]);
+    const ficha = { sku, ean: eans.join(" / "), fornecedor, grupo: limparTexto(v["grupo linha"]) };
     if (!sku) {
-      ctx.puladas.push({ linha, motivo: onepet ? "sem código interno (Cód)" : "sem SKU", trecho: nome });
+      ctx.puladas.push({ linha, motivo: onepet ? "sem código interno (Cód)" : "sem SKU", trecho: nome, ...ficha });
       return null;
     }
     const cientifico = [sku, ...eans].find(ehNotacaoCientifica);
     if (cientifico) {
-      ctx.notacaoCientifica.push({ linha, sku, nome, codigo: cientifico });
-      ctx.puladas.push({ linha, motivo: "código em notação científica (arquivo passou pelo Excel)", trecho: `${nome} — ${cientifico}` });
+      ctx.notacaoCientifica.push({ linha, sku, nome, codigo: cientifico, fornecedor, grupo: ficha.grupo });
+      ctx.puladas.push({ linha, motivo: "código em notação científica (arquivo passou pelo Excel)", trecho: `${nome} — ${cientifico}`, ...ficha });
       return null;
     }
     if (!onepet && !eans.length) {
-      ctx.puladas.push({ linha, motivo: "sem EAN", trecho: nome });
+      ctx.puladas.push({ linha, motivo: "sem EAN", trecho: nome, ...ficha });
       return null;
     }
     const unicos = [...new Set(eans)];
@@ -596,9 +736,13 @@
     const est = lerQuantidade(onepet ? v["estoque"] : "");
     if (est.ilegivel) ctx.ilegiveis.push({ linha, sku, nome, coluna: "Estoque", texto: v["estoque"] });
     if (est.valor < 0) ctx.negativos.push({ sku, nome, estoque: est.valor });
+    const codigoInvalido = (onepet ? COLUNAS_EAN_ONEPET : ["ean"]).map((c) => limparTexto(v[c])).filter((t) => t && !limparCodigo(t)).join(", ");
     return {
       linha,
       sku,
+      fornecedor,
+      codigoInvalido,
+      estoqueLido: est.valor,
       descricao: nome,
       custo: preco2("custo", "Custo"),
       venda: preco2(onepet ? "preco tabela" : "venda", onepet ? "Preço Tabela" : "Venda"),
@@ -656,6 +800,8 @@
     const semVenda = lista2.filter((r) => !(r.venda > 0)).length;
     return {
       produtos,
+      porSku,
+      donos,
       skusRepetidos,
       linhasExtras,
       resumo: {
@@ -686,17 +832,41 @@
     }
     const ctx = { puladas: [...tabela.puladas], notacaoCientifica: [], ilegiveis: [], negativos: [], mesmoEanNaLinha: [] };
     const registros = [];
-    let inativos = 0;
+    const inativos = [];
+    const quebrados = [];
     for (const { linha, v } of tabela.linhas) {
+      const ficha = () => ({
+        sku: limparCodigo(v["cod"] || v["sku"]),
+        ean: COLUNAS_EAN_ONEPET.concat("ean").map((c) => limparCodigo(v[c])).filter(Boolean).join(" / "),
+        nome: limparTexto(v["nome"] ?? v["descricao"]),
+        fornecedor: limparTexto(v["fornecedor"]),
+        grupo: limparTexto(v["grupo linha"])
+      });
+      const estragada = Object.keys(v).find((c) => temCaractereQuebrado(v[c]));
+      if (estragada) {
+        const coluna = tabela.cabecalho[tabela.chaves.indexOf(estragada)] || estragada;
+        quebrados.push({ ...ficha(), dado: `Linha ${linha}, coluna ${coluna}: ${limparTexto(v[estragada])}`, motivo: `Linha ${linha}: caractere quebrado na coluna ${coluna}` });
+      }
       const status = formato === "onepet" ? limparTexto(v["status"]).toLowerCase() : "";
       if (status && status !== "ativo") {
-        inativos++;
+        inativos.push({ ...ficha(), dado: `Status = ${limparTexto(v["status"])}`, motivo: `Linha ${linha}: inativo no Onepet` });
         continue;
       }
       const r = lerRegistro(linha, v, formato, ctx);
       if (r) registros.push(r);
     }
     const base = montarBase(registros, formato);
+    const listas = montarListas({
+      porSku: base.porSku,
+      donos: base.donos,
+      registros,
+      inativos,
+      quebrados,
+      puladas: ctx.puladas,
+      notacaoCientifica: ctx.notacaoCientifica,
+      skusRepetidos: base.skusRepetidos,
+      ilegiveis: ctx.ilegiveis
+    });
     const colunasAusentes = formato === "onepet" ? [["estoque", "Estoque"], ["status", "Status"]].filter(([c]) => !tabela.chaves.includes(c)).map(([, r]) => r) : [];
     return {
       formato,
@@ -706,7 +876,8 @@
         // Conferência: linhasNoArquivo = totalSkus + inativos + puladas + skusRepetidos + linhasExtras
         linhasNoArquivo: tabela.totalLinhas,
         linhasVazias: tabela.vazias,
-        inativosIgnorados: inativos,
+        inativosIgnorados: inativos.length,
+        listas,
         puladas: ctx.puladas.sort((a, b) => a.linha - b.linha),
         skusRepetidos: base.skusRepetidos,
         linhasExtras: base.linhasExtras.length,
@@ -717,6 +888,105 @@
         colunasAusentes
       }
     };
+  }
+
+  // js/src/listaProblema.js
+  var COLUNAS = [["sku", "SKU"], ["ean", "Código de barras"], ["nome", "Nome"], ["fornecedor", "Fornecedor"], ["grupo", "Grupo"], ["dado", "Problema"]];
+  var comparar = (a, b) => String(a).localeCompare(String(b), "pt-BR", { numeric: true, sensitivity: "base" });
+  function abrirLista(chave, itens, { contados = null } = {}) {
+    const tipo = TIPOS[chave];
+    const emGrupos = chave === "repetidos";
+    const grupos = itens.map((i) => emGrupos ? i.linhas : [i]);
+    const estado = { busca: "", coluna: null, sentido: 1, soContados: !!contados };
+    const overlay = document.createElement("div");
+    overlay.className = "lista-overlay";
+    overlay.innerHTML = `<div class="lista-caixa" role="dialog" aria-modal="true" aria-label="${escapar(tipo.titulo)}">
+    <div class="so-imprimir"><img class="logo" src="icons/logo-cabecalho.png" alt="Pet's Go"><p>Impresso em ${escapar((/* @__PURE__ */ new Date()).toLocaleString("pt-BR"))}</p></div>
+    <h2>${escapar(tipo.titulo)}</h2>
+    <p class="lista-contagem" aria-live="polite"></p>
+    <p class="nota">${escapar(tipo.ajuda)}</p>
+    ${contados ? `<label class="opcao nao-imprimir"><input type="checkbox" data-so-contados checked> Só os que foram contados (${contados.size})</label>` : ""}
+    <div class="row nao-imprimir lista-acoes">
+      <input type="search" data-busca placeholder="Procurar por SKU, nome ou código" autocomplete="off">
+      <button data-csv class="primary"><i class="ic ic-baixar" aria-hidden="true"></i>Exportar CSV</button>
+      <button data-imprimir><i class="ic ic-imprimir" aria-hidden="true"></i>Imprimir</button>
+      <button data-fechar class="ghost">Fechar</button>
+    </div>
+    <div class="tabela-scroll"><table><thead><tr>${COLUNAS.map(([k, rotulo]) => `<th data-col="${k}" tabindex="0" role="button">${rotulo}</th>`).join("")}</tr></thead><tbody></tbody></table></div>
+  </div>`;
+    document.body.appendChild(overlay);
+    document.body.classList.add("lista-aberta");
+    const corpo = overlay.querySelector("tbody");
+    let visiveis = [];
+    function desenhar() {
+      const termo = chaveTexto(estado.busca);
+      visiveis = grupos.filter((g) => (!estado.soContados || g.some((l) => contados.has(l.sku))) && (!termo || g.some((l) => chaveTexto(`${l.sku} ${l.nome} ${l.ean}`).includes(termo))));
+      if (estado.coluna) visiveis.sort((a, b) => estado.sentido * comparar(a[0][estado.coluna], b[0][estado.coluna]));
+      corpo.innerHTML = visiveis.map((g, i) => g.map((l, j) => `<tr class="${emGrupos && i % 2 ? "grupo-par" : ""}${j === 0 ? " grupo-inicio" : ""}">
+      <td>${escapar(l.sku)}</td>${emGrupos ? j === 0 ? `<td rowspan="${g.length}"><b>${escapar(l.ean)}</b></td>` : "" : `<td>${escapar(l.ean)}</td>`}
+      <td>${escapar(l.nome)}</td><td>${escapar(l.fornecedor)}</td><td>${escapar(l.grupo)}</td><td>${escapar(l.dado)}</td></tr>`).join("")).join("") || '<tr><td colspan="6">Nenhum produto com esse filtro.</td></tr>';
+      const todos = contarUnidade(chave, grupos.length);
+      const produtos = emGrupos ? `, usados por ${new Set(grupos.flat().map((l) => l.sku)).size} produtos` : "";
+      overlay.querySelector(".lista-contagem").textContent = visiveis.length === grupos.length ? `${todos}${produtos}` : `Mostrando ${contarUnidade(chave, visiveis.length)} de ${grupos.length.toLocaleString("pt-BR")}`;
+      overlay.querySelectorAll("th[data-col]").forEach((th) => {
+        th.setAttribute("aria-sort", th.dataset.col !== estado.coluna ? "none" : estado.sentido > 0 ? "ascending" : "descending");
+      });
+    }
+    function fechar() {
+      overlay.remove();
+      window.removeEventListener("keydown", aoTeclar, true);
+      if (!document.querySelector(".lista-overlay")) document.body.classList.remove("lista-aberta");
+    }
+    function aoTeclar(ev) {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+        fechar();
+      }
+    }
+    window.addEventListener("keydown", aoTeclar, true);
+    const ordenar = (th) => {
+      estado.sentido = estado.coluna === th.dataset.col ? -estado.sentido : 1;
+      estado.coluna = th.dataset.col;
+      desenhar();
+    };
+    overlay.querySelectorAll("th[data-col]").forEach((th) => {
+      th.addEventListener("click", () => ordenar(th));
+      th.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          ordenar(th);
+        }
+      });
+    });
+    overlay.querySelector("[data-busca]").addEventListener("input", (ev) => {
+      estado.busca = ev.target.value;
+      desenhar();
+    });
+    const caixa = overlay.querySelector("[data-so-contados]");
+    if (caixa) caixa.addEventListener("change", () => {
+      estado.soContados = caixa.checked;
+      desenhar();
+    });
+    overlay.querySelector("[data-csv]").addEventListener("click", () => {
+      baixarArquivo(`BASE_${limparParaArquivo(tipo.titulo)}_${carimboArquivo()}.csv`, csvDaLista(visiveis.flat()));
+    });
+    overlay.querySelector("[data-imprimir]").addEventListener("click", () => window.print());
+    overlay.querySelector("[data-fechar]").addEventListener("click", fechar);
+    desenhar();
+    overlay.querySelector("[data-fechar]").focus();
+  }
+  function ligarBotoesDeLista(bloco, listas) {
+    bloco.querySelectorAll("[data-lista]").forEach((b) => {
+      b.addEventListener("click", () => abrirLista(b.dataset.lista, listas[b.dataset.lista]));
+    });
+  }
+  function botaoLista(chave, listas) {
+    const n2 = listas && listas[chave] ? listas[chave].length : 0;
+    if (!n2) return "";
+    const unidade = chave in TIPOS && TIPOS[chave].unidade;
+    const rotulo = unidade ? `Ver ${unidade[1].endsWith("as") ? n2 === 1 ? "a" : "as" : n2 === 1 ? "o" : "os"} ${contarUnidade(chave, n2)}` : `Ver ${n2 === 1 ? "o" : "os"} ${n2.toLocaleString("pt-BR")} ${n2 === 1 ? "SKU" : "SKUs"}`;
+    return `<button type="button" class="ghost ver-lista" data-lista="${chave}">${rotulo}</button>`;
   }
 
   // js/src/statusBase.js
@@ -845,12 +1115,12 @@
     if (r.notacaoCientifica && r.notacaoCientifica.length) {
       html += `<div class="aviso-base erro">${n(r.notacaoCientifica.length)} produto(s) RECUSADO(S): o código está em notação científica (ex.: 7,89E+12).<small>Isso acontece quando o arquivo é aberto e salvo no Excel — os últimos dígitos se perdem. Exporte de novo do Onepet e importe o arquivo sem abrir no Excel.</small></div>`;
     }
-    const outros = [...r.avisos || []];
-    if (r.colunasAusentes && r.colunasAusentes.length) outros.push(`O arquivo não tem a(s) coluna(s) ${r.colunasAusentes.join(" e ")}.`);
+    const outros = (r.avisos || []).map((t) => [t, /caracteres|acentos/.test(t) ? "quebrados" : ""]);
+    if (r.colunasAusentes && r.colunasAusentes.length) outros.push([`O arquivo não tem a(s) coluna(s) ${r.colunasAusentes.join(" e ")}.`, ""]);
     const outrasPuladas = (r.puladas || []).length - (r.notacaoCientifica || []).length;
-    if (outrasPuladas > 0) outros.push(`${n(outrasPuladas)} linha(s) não puderam ser lidas — veja os motivos abaixo.`);
-    if (r.ilegiveis && r.ilegiveis.length) outros.push(`${n(r.ilegiveis.length)} valor(es) ilegível(is) ficaram em branco ("sem custo"/"sem venda").`);
-    if (outros.length) html += `<div class="aviso-base atencao">${outros.map(escapar).join("<br>")}</div>`;
+    if (outrasPuladas > 0) outros.push([`${n(outrasPuladas)} linha(s) não puderam ser lidas.`, "naoLidas"]);
+    if (r.ilegiveis && r.ilegiveis.length) outros.push([`${n(r.ilegiveis.length)} valor(es) ilegível(is) ficaram em branco ("sem custo"/"sem venda").`, "ilegiveis"]);
+    if (outros.length) html += `<div class="aviso-base atencao">${outros.map(([t, chave]) => `${escapar(t)} ${chave ? botaoLista(chave, r.listas) : ""}`).join("<br>")}</div>`;
     return html;
   }
   function conferencia(r) {
@@ -877,20 +1147,34 @@
       el.innerHTML = `<p style="color:var(--text-dim)">Este computador recebe a lista de produtos pronta do gestor (${n(info.totalSkus)} produtos, ${formatarDataHora(info.em)}). <b>Não precisa importar CSV aqui.</b></p>`;
       return;
     }
+    const listas = info.listas;
     const linhas = [
       ["Total de SKUs", info.totalSkus],
       ["Com custo", info.comCusto],
       ["Com preço de venda", info.comVenda],
-      ["Sem custo (vazio ou zero)", info.semCusto],
-      ["Sem preço de venda (vazio ou zero)", info.semVenda],
-      ["Inativos ignorados", info.inativosIgnorados],
+      ["Sem custo (vazio ou zero)", info.semCusto, "semCusto"],
+      ["Sem preço de venda (vazio ou zero)", info.semVenda, "semVenda"],
+      ["Estoque do Onepet negativo", (info.negativos || []).length, "negativos"],
+      ["Inativos ignorados", info.inativosIgnorados, "inativos"],
       ["Códigos de barras (total)", info.totalEans],
-      ["Códigos alternativos (EAN 2 a 4)", info.eansAlternativos],
-      ["Códigos de barras repetidos", (info.eansRepetidos || []).length],
-      ["Produtos sem código de barras que bipe", info.semCodigo]
+      ["Códigos alternativos (EAN 2 a 4)", info.eansAlternativos, "alternativos"],
+      ["Códigos de barras repetidos", (info.eansRepetidos || []).length, "repetidos"],
+      ["Produtos sem código de barras que bipe", info.semCodigo, "semCodigo"]
     ];
+    [
+      ["Linhas não lidas", (info.puladas || []).length, "naoLidas"],
+      ["Linhas de SKU repetido", (info.skusRepetidos || []).length, "skuRepetido"],
+      ["Valores ilegíveis", (info.ilegiveis || []).length, "ilegiveis"],
+      ["Códigos em notação científica (recusados)", (info.notacaoCientifica || []).length, "cientifico"],
+      ["Produtos sem nome", listas ? listas.semNome.length : 0, "semNome"],
+      ["Linhas com acento ou caractere quebrado", listas ? listas.quebrados.length : 0, "quebrados"]
+    ].forEach((l) => {
+      if (l[1]) linhas.push(l);
+    });
+    const semListas = listas ? "" : '<div class="aviso-base atencao">Para abrir as listas, importe o CSV do Onepet mais uma vez.<small>Esta importação foi feita antes desta versão.</small></div>';
     const leitura = info.codificacao ? ` · ${escapar(info.codificacao)}, separado por ${escapar(nomeSeparador(info.separador))}` : "";
-    el.innerHTML = `<h3>Resumo da última importação</h3><p style="color:var(--text-dim)">${formatarDataHora(info.em)} — ${escapar(info.arquivo)}${leitura}</p>` + avisosImportacao(info) + conferencia(info) + '<table class="tabela-resumo"><tbody>' + linhas.map(([r, v]) => `<tr><td>${r}</td><td class="num"><b>${n(v)}</b></td></tr>`).join("") + "</tbody></table>" + tabelaAmostra(info.amostra) + detalhesImportacao(info);
+    el.innerHTML = `<h3>Resumo da última importação</h3><p style="color:var(--text-dim)">${formatarDataHora(info.em)} — ${escapar(info.arquivo)}${leitura}</p>` + semListas + avisosImportacao(info) + conferencia(info) + '<div class="resumo-rolagem"><table class="tabela-resumo"><tbody>' + linhas.map(([r, v, chave]) => `<tr><td>${r}</td><td class="num"><b>${n(v)}</b></td><td>${chave ? botaoLista(chave, listas) : ""}</td></tr>`).join("") + "</tbody></table></div>" + tabelaAmostra(info.amostra) + (listas ? "" : detalhesImportacao(info));
+    if (listas) ligarBotoesDeLista(el, listas);
   }
   async function iniciar() {
     await renderizarBase();
@@ -956,6 +1240,7 @@
   `, {
       onAbrir(overlay, fechar) {
         overlay.querySelector(".modal-box").classList.add("larga");
+        ligarBotoesDeLista(overlay, info.listas);
         overlay.querySelector('[data-acao="sim"]').addEventListener("click", () => fechar(true));
         overlay.querySelector('[data-acao="nao"]').addEventListener("click", () => fechar(false));
       }
@@ -979,6 +1264,7 @@
     if (!resultado.produtos.length) {
       recusar("nenhum produto pôde ser lido.", "A base anterior continua como estava.");
       alerta.innerHTML += avisosImportacao(info) + detalhesImportacao(info);
+      ligarBotoesDeLista(alerta, info.listas);
       return;
     }
     if (!await confirmarImportacao(resultado, info)) return;

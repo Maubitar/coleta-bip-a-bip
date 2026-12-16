@@ -8,6 +8,7 @@ import { montarGateSenha } from './authGate.js';
 import { obterTodosProdutos, contarProdutos, listarCorrecoes, resetarDadosDispositivo } from './db.js';
 import { analisar, prioridades, textoResumo, formatarQtd } from './analise.js';
 import { salvarConsolidacao, precificar, carregarConsolidadoAutomatico, obterConsolidacao } from './fontes.js';
+import { mostrarAvisoValores } from './avisoValores.js';
 
 montarGateSenha({ onLiberado: () => document.getElementById('view-consolidador').classList.remove('hidden') });
 
@@ -315,7 +316,11 @@ function renderizarPrioridadeAjuste() {
 }
 
 function renderizarResumo() {
-  if (sessoesImportadas.length === 0) { cardResumo.classList.add('hidden'); return; }
+  if (sessoesImportadas.length === 0) {
+    cardResumo.classList.add('hidden');
+    ['avisoValoresTopo', 'avisoValoresPrioridade'].forEach((id) => { document.getElementById(id).innerHTML = ''; });
+    return;
+  }
   cardResumo.classList.remove('hidden');
 
   const totalSkus = new Set();
@@ -337,6 +342,8 @@ function renderizarResumo() {
 
   renderizarValorizacao();
   renderizarPrioridadeAjuste();
+  produtosLocaisPromise.then(() => mostrarAvisoValores(
+    [document.getElementById('avisoValoresTopo'), document.getElementById('avisoValoresPrioridade')], analisarImportados(), produtosBase));
   document.getElementById('cardResumoIA').classList.remove('hidden');
 }
 

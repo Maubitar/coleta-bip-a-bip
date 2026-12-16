@@ -1,7 +1,7 @@
 // Gerado automaticamente a partir de js/src/coleta.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "1d1847e";
+  var BUILD = "6b59658";
 
   // js/src/marca.js
   function colocar(seletor, arquivo) {

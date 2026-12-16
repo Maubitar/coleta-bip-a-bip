@@ -281,6 +281,29 @@ summary { cursor: pointer; font-weight: 700; padding: 0.75em 0; color: var(--azu
 .destaque { border-color: var(--azul); border-width: 2px; }
 .so-imprimir { display: none; }
 
+/* ---- Listas dos problemas da base ---- */
+.ver-lista { font-size: 1.02rem; padding: 0.35em 0.9em; min-height: 0; }
+.tabela-resumo td:last-child { text-align: right; }
+#avisoValoresTopo:not(:empty), #avisoValoresPrioridade:not(:empty) { margin-bottom: 1em; }
+.resumo-rolagem { overflow-x: auto; }
+.lista-overlay { position: fixed; inset: 0; z-index: 150; display: flex; padding: 0.8em; background: rgba(12, 20, 44, 0.62); }
+.lista-caixa { margin: auto; width: 100%; max-width: 1200px; height: 100%; display: flex; flex-direction: column; overflow-y: auto; background: var(--bg-elev); border-top: 6px solid var(--dourado); border-radius: var(--radius); padding: 1em 1.2em; }
+.lista-caixa h2 { margin: 0 0 0.2em; color: var(--azul); }
+.lista-contagem { font-size: 1.35rem; font-weight: 800; margin: 0 0 0.2em; }
+.lista-acoes { align-items: center; margin-bottom: 0.8em; }
+.lista-acoes input { flex: 3; min-width: 220px; font-size: 1.1rem; }
+.lista-acoes button { flex: 0 0 auto; }
+.lista-caixa .tabela-scroll { flex: 1 0 14em; max-height: none; }
+.lista-caixa table { font-size: 1.05rem; min-width: 760px; }
+.lista-caixa th { cursor: pointer; font-size: 0.9rem; white-space: nowrap; }
+.lista-caixa th[aria-sort="ascending"]::after { content: " \25B2"; }
+.lista-caixa th[aria-sort="descending"]::after { content: " \25BC"; }
+.lista-caixa td { vertical-align: top; overflow-wrap: anywhere; }
+.lista-caixa td:first-child { overflow-wrap: normal; }
+.lista-caixa tbody tr.grupo-par td { background: var(--bg-elev-2); }
+.lista-caixa tbody tr:not(.grupo-par) td { background: var(--bg-elev); }
+.lista-caixa tbody tr.grupo-inicio td { border-top: 2px solid var(--border); }
+
 /* ---- Telas pequenas ---- */
 @media (max-width: 600px) {
   html { font-size: 16px; }
@@ -299,6 +322,11 @@ summary { cursor: pointer; font-weight: 700; padding: 0.75em 0; color: var(--azu
 
 /* ---- Impressão / PDF ---- */
 @media print {
+  /* com uma lista aberta, imprime só a lista */
+  body.lista-aberta > *:not(.lista-overlay) { display: none !important; }
+  .lista-overlay { position: static; display: block; padding: 0; background: none; }
+  .lista-caixa { display: block; height: auto; max-width: none; overflow: visible; border: none; padding: 0; }
+  .lista-caixa table { font-size: 9.5pt; min-width: 0; }
   :root { --bg: #fff; --bg-elev: #fff; --bg-elev-2: #fff; --border: #c9cfdd; --text: #111; --text-dim: #3d465c; --sombra: none; }
   html { font-size: 14px; }
   body { display: block; font-size: 10.5pt; }

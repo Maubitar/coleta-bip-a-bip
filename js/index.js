@@ -163,8 +163,8 @@
   }
 
   // js/src/versao.js
-  var VERSAO = "3.0.0";
-  var BUILD = "1d1847e";
+  var VERSAO = "3.0.1";
+  var BUILD = "6b59658";
 
   // js/src/marca.js
   function colocar(seletor, arquivo) {
