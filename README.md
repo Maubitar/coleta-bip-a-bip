@@ -6,12 +6,12 @@ Endereço: https://maubitar.github.io/coleta-bip-a-bip/
 
 ## Como começar (uma vez só)
 
-1. **Firebase**: o gestor segue o [GUIA_FIREBASE.md](GUIA_FIREBASE.md) (projeto gratuito e exclusivo deste app).
+1. **Firebase**: já está criado e configurado (projeto gratuito e exclusivo deste app). O primeiro acesso do gestor está no roteiro de 5 passos do [GUIA_FIREBASE.md](GUIA_FIREBASE.md).
 2. **Computador do gestor**: abrir o endereço acima → **Configurações** → importar o CSV do Onepet.
-3. **Painel ao vivo** → senha do Gerente → e-mail e senha criados no Firebase. A lista de produtos (sem preços) é enviada sozinha e aparece o **código de pareamento**.
+3. **Painel ao vivo** → senha do Gerente → e-mail e senha da conta do gestor. A lista de produtos (sem preços) é enviada sozinha e aparece o **código de pareamento**.
 4. **Cada computador da loja**: abrir o mesmo endereço e digitar o código. Só na primeira vez. Não precisa importar CSV.
 
-Sem a configuração da nuvem o app funciona como antes, só pelo plano B.
+Se a nuvem estiver fora do ar, o app continua funcionando pelo plano B.
 
 ## Passo a passo do balanço
 

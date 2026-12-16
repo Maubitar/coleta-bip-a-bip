@@ -1,7 +1,7 @@
 // Gerado automaticamente a partir de js/src/historico.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "ead0045";
+  var BUILD = "1d1847e";
 
   // js/src/marca.js
   function colocar(seletor, arquivo) {

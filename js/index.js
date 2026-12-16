@@ -164,7 +164,7 @@
 
   // js/src/versao.js
   var VERSAO = "3.0.0";
-  var BUILD = "ead0045";
+  var BUILD = "1d1847e";
 
   // js/src/marca.js
   function colocar(seletor, arquivo) {

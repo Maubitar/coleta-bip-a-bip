@@ -1,74 +1,37 @@
-# Guia do Firebase — ligar a nuvem do Bip-a-Bip
+# Nuvem do Bip-a-Bip — guia do gestor
 
-Faça **uma única vez**, no computador do gestor. Leva uns 15 minutos. É tudo no plano gratuito (**Spark**):
-**não cadastre cartão e nunca clique em "Fazer upgrade" / "Blaze"**.
+**O Firebase já está criado e configurado** (projeto `bipabip-petsgo`, plano gratuito Spark). Você **não precisa criar nada no console**. Falta só entrar no app uma vez, pelo roteiro abaixo.
 
-O console pode aparecer em português ou inglês; os dois nomes estão abaixo.
+## Roteiro de 5 passos (15 minutos)
 
-## 1. Criar o projeto
-1. Abra https://console.firebase.google.com e entre com a sua conta Google.
-2. Clique em **Criar um projeto** (*Create a project*).
-3. Nome: `coleta-bip-a-bip`. É um projeto **novo, só deste app**.
-4. Se perguntar sobre Google Analytics ou Gemini, **desative**. Clique em **Criar projeto** e espere.
+Faça com internet, pelo endereço https://maubitar.github.io/coleta-bip-a-bip/
 
-## 2. Criar o banco (Firestore)
-1. No menu da esquerda, abra **Firestore Database** (fica em *Criação/Build* ou em *Bancos de dados e armazenamento*).
-2. **Criar banco de dados** (*Create database*).
-3. Se perguntar a edição, escolha **Standard**. Local: **southamerica-east1 (São Paulo)**.
-4. Escolha **Modo de produção** (*Production mode*) e conclua.
+| # | O que fazer | O que deve aparecer |
+| --- | --- | --- |
+| 1 | No **seu** computador, abra o endereço. Entre em **Configurações** e importe o CSV do Onepet de hoje (pede a senha do Gerente). | No rodapé da tela inicial, **Versão 3.0.0**. Depois de importar, o resumo com o total de produtos. |
+| 2 | Volte ao início, abra **Painel ao vivo (gestor)**, digite a senha do Gerente e, no quadro **Entrar na conta do gestor**, o seu e-mail e a senha da conta. Se perguntar sobre contagens antigas deste computador, marque só as deste balanço. | Aviso **Computador ligado ao balanço**, o nome do balanço e um **código** de 8 letras e números. |
+| 3 | No mesmo painel, role até **Lista de produtos dos computadores da loja** e espere. | **Enviada: N produtos**, com data e hora. N é o mesmo total do passo 1. |
+| 4 | Em **um** computador da loja, abra o mesmo endereço e, em **Ligar este computador ao balanço**, digite o código. Depois abra **Contagem**, escreva um nome de teste, escolha o setor e bipe 3 produtos. | No alto da tela, **Sincronizado**. O produto aparece pelo nome, sem ter importado CSV, e **sem nenhum valor em R$**. |
+| 5 | Volte ao seu computador, no **Painel ao vivo**. Depois apague o teste: no computador da loja, **Histórico / Auditoria → Excluir**, deixando marcado **Tirar também esta contagem do consolidado automático**. | O computador da loja aparece como **Contando**, com 3 unidades, em até uns 10 segundos. Depois de excluir, o total volta ao que era. |
 
-## 3. Colar as regras de segurança
-1. Ainda no Firestore, abra a aba **Regras** (*Rules*).
-2. Apague tudo que estiver na caixa.
-3. Abra o arquivo `firestore.rules` (está na pasta do app) com o Bloco de Notas, copie **tudo** e cole na caixa.
-4. Clique em **Publicar** (*Publish*).
+Se algum passo não der o resultado esperado, **pare**, anote o passo e a mensagem que apareceu e continue o balanço pelo plano B (`.zip`). A contagem fica salva em cada computador.
 
-## 4. Ligar os dois tipos de login
-1. No menu, abra **Authentication** (*Autenticação*) e clique em **Vamos começar** (*Get started*).
-2. Aba **Método de login** (*Sign-in method*):
-   - **Anônimo** (*Anonymous*): ative e salve. É o login dos computadores da loja.
-   - **E-mail/senha** (*Email/Password*): ative **só a primeira chave** e salve. É o seu login.
+## Duas senhas diferentes
 
-## 5. Criar a sua conta de gestor
-1. Em **Authentication**, aba **Usuários** (*Users*) → **Adicionar usuário** (*Add user*).
-2. Digite o seu e-mail e uma **senha nova e forte**. Guarde essa senha. **Não mande para ninguém** (nem para mim).
-3. Na lista, copie o **UID do usuário** (*User UID*) — um código comprido.
+- **Senha do Gerente**: a de sempre, do app, guardada em cada computador.
+- **Senha da conta do gestor**: a do Firebase, pedida uma vez no seu computador. Não digite em computador da loja e não mande para ninguém.
 
-## 6. Dizer que essa conta é a do gestor
-1. Volte em **Firestore Database**, aba **Dados** (*Data*).
-2. **Iniciar coleção** (*Start collection*). ID da coleção: `gestores` → **Próximo**.
-3. **ID do documento**: cole o **UID** do passo 5.
-4. Campo: `ativo` — tipo **boolean** — valor **true**. Clique em **Salvar**.
+Esqueceu a senha da conta? No [console do Firebase](https://console.firebase.google.com) → projeto `bipabip-petsgo` → **Authentication** → **Usuários** → menu de três pontos da sua conta → **Redefinir senha**.
 
-## 7. Copiar a configuração do app
-1. Clique na engrenagem ⚙ ao lado de "Visão geral do projeto" → **Configurações do projeto** (*Project settings*).
-2. Aba **Geral** (*General*), role até **Seus apps** (*Your apps*) e clique no ícone **`</>`** (Web).
-3. Apelido: `Bip-a-Bip`. **Não** marque "Firebase Hosting". Clique em **Registrar app**.
-4. Copie o trecho que começa em `const firebaseConfig = {` e termina em `};`.
+## Não mexa no console
 
-Esse trecho **não é senha**. Ele vai no arquivo `nuvem-config.js`, assim:
+- Não clique em **Fazer upgrade** / **Blaze** e não cadastre cartão.
+- Não ligue a **limpeza automática** de contas anônimas: os computadores da loja perderiam a ligação.
+- Não apague a coleção `gestores`.
+- As **regras** publicadas são as do arquivo `firestore.rules`. Só republique se quem cuida do app mudar esse arquivo.
 
-```js
-window.BIPABIP_FIREBASE = {
-  apiKey: "...",
-  authDomain: "...",
-  projectId: "...",
-  storageBucket: "...",
-  messagingSenderId: "...",
-  appId: "..."
-};
-```
-
-Se preferir, mande só esse trecho para quem cuida do app colocar e publicar.
-
-**Nunca** copie "chave de conta de serviço" / *service account* nem senha para o app.
-
-## 8. Depois de publicado
-1. No computador do gestor: abra o app → **Configurações** → importe o CSV do Onepet.
-2. Abra **Painel ao vivo** → digite a senha do Gerente → entre com o e-mail e a senha do passo 5.
-3. Aparece o **código** dos computadores. Em cada computador da loja, abra o app e digite o código.
+A configuração que identifica o projeto está em `nuvem-config.js`. Ela não é senha. **Nunca** coloque no app chave de conta de serviço ou senha.
 
 ## Limites do plano gratuito
-Por dia: 20 mil gravações e 50 mil leituras. Um balanço com até 5 computadores fica dentro disso.
-Se um dia a cota acabar, o app avisa, a contagem continua salva em cada computador e é enviada depois;
-o plano B (.zip) também continua valendo.
+
+Por dia: 20 mil gravações e 50 mil leituras. Um balanço com até 5 computadores fica dentro disso. Se a cota acabar, o app avisa, a contagem continua salva em cada computador e é enviada depois; o plano B também continua valendo.

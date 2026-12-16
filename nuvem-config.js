@@ -2,6 +2,12 @@
 // Estes valores identificam o projeto e não são senha: quem protege os dados são as regras
 // (firestore.rules). NUNCA coloque aqui chave de conta de serviço ou qualquer senha.
 //
-// Enquanto estiver como "null", o app funciona normalmente, só sem a nuvem (plano B por .zip).
-// Para ligar: troque null pelo objeto copiado no console do Firebase (ver GUIA_FIREBASE).
-window.BIPABIP_FIREBASE = null;
+// Com "null" no lugar do objeto, o app funciona sem a nuvem (só o plano B por .zip).
+window.BIPABIP_FIREBASE = {
+  apiKey: 'AIzaSyDvTV-y9wlJlTGIeR9wcwLyrnb3SUFQdp0',
+  authDomain: 'bipabip-petsgo.firebaseapp.com',
+  projectId: 'bipabip-petsgo',
+  storageBucket: 'bipabip-petsgo.firebasestorage.app',
+  messagingSenderId: '483277489529',
+  appId: '1:483277489529:web:7beac122ac811b73af9ba8',
+};
