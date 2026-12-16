@@ -74,7 +74,9 @@ export function analisar({ sessoes, produtos = [], desconhecidos = [], estoqueMa
       linha.qtd += i.qtd;
       linha.custoTotal += custo;
       linha.vendaTotal += venda;
-      linha.setores.set(s.setor, (linha.setores.get(s.setor) || 0) + i.qtd);
+      // origem visível de cada quantidade: setor e computador
+      const origem = s.dispositivo ? `${s.setor} [${s.dispositivo}]` : s.setor;
+      linha.setores.set(origem, (linha.setores.get(origem) || 0) + i.qtd);
       porSku.set(i.sku, linha);
     });
   });
@@ -175,6 +177,31 @@ export function analisar({ sessoes, produtos = [], desconhecidos = [], estoqueMa
 
 export function textoSetores(setores) {
   return [...setores.entries()].map(([setor, qtd]) => `${setor} ${formatarQtd(qtd)}`).join(' · ');
+}
+
+// Coisas estranhas que valem uma conferida. Só avisa: nada é tirado da conta.
+export const QUANTIDADE_ABSURDA = 5000;
+export function avisosContagem(sessoes, produtos = []) {
+  const base = mapaBase(produtos);
+  const avisos = [];
+  const lista = (itens) => `${itens.slice(0, 8).join(', ')}${itens.length > 8 ? ` e mais ${itens.length - 8}` : ''}`;
+  const totais = new Map();
+  const absurdas = [];
+  const vazias = [];
+  sessoes.forEach((s) => {
+    if (!s.itens.length && !(s.desconhecidos || []).length) vazias.push(`${s.setor} (${s.operador})`);
+    s.itens.forEach((i) => {
+      totais.set(i.sku, (totais.get(i.sku) || 0) + i.qtd);
+      if (Math.abs(i.qtd) >= QUANTIDADE_ABSURDA) absurdas.push(`SKU ${i.sku}: ${formatarQtd(i.qtd)} (${s.setor})`);
+    });
+  });
+  const negativos = [...totais].filter(([, q]) => q < 0).map(([sku]) => `SKU ${sku}`);
+  const foraDaBase = base.size ? [...totais.keys()].filter((sku) => !base.has(sku)).map((sku) => `SKU ${sku}`) : [];
+  if (negativos.length) avisos.push(`Quantidade total NEGATIVA: ${lista(negativos)}.`);
+  if (absurdas.length) avisos.push(`Quantidade muito alta, confira: ${lista(absurdas)}.`);
+  if (foraDaBase.length) avisos.push(`Contado mas fora da base deste computador: ${lista(foraDaBase)}.`);
+  if (vazias.length) avisos.push(`Sessão sem nenhuma leitura: ${lista(vazias)}.`);
+  return avisos;
 }
 
 // Prioridade de Ajuste: maior impacto em R$ de custo primeiro.

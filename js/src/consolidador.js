@@ -7,7 +7,7 @@ import { lerZip, criarZip } from './zip.js';
 import { montarGateSenha } from './authGate.js';
 import { obterTodosProdutos, contarProdutos, listarCorrecoes, resetarDadosDispositivo } from './db.js';
 import { analisar, prioridades, textoResumo, formatarQtd } from './analise.js';
-import { salvarConsolidacao, precificar } from './fontes.js';
+import { salvarConsolidacao, precificar, carregarConsolidadoAutomatico, obterConsolidacao } from './fontes.js';
 
 montarGateSenha({ onLiberado: () => document.getElementById('view-consolidador').classList.remove('hidden') });
 
@@ -19,11 +19,13 @@ const PALAVRA_CONFIRMACAO = 'APAGAR';
 document.getElementById('btnResetarDispositivo').addEventListener('click', async () => {
   const [totalProdutos, correcoes] = await Promise.all([contarProdutos(), listarCorrecoes()]);
 
+  let tirarDaNuvem = true;
   const confirmado = await abrirModal(`
     <h3 style="color:var(--danger)"><i class="ic ic-lixeira" aria-hidden="true"></i>Resetar dados deste dispositivo</h3>
     <p style="color:var(--text-dim)">Isso apaga <b>todas as sessões de contagem</b> (finalizadas ou em andamento) e o log deste dispositivo — como se o app tivesse acabado de ser instalado.</p>
     <p style="color:var(--text-dim)">A base de produtos (<b>${totalProdutos}</b> códigos), as correções de EAN (<b>${correcoes.length}</b>) e as configurações do dispositivo <b>não são apagadas</b>.</p>
-    <p style="color:var(--danger);font-weight:700">Esta ação não pode ser desfeita. Ela afeta só este dispositivo — outros PCs e arquivos já exportados não são alterados.</p>
+    <p style="color:var(--danger);font-weight:700">Esta ação não pode ser desfeita. Outros PCs e arquivos já exportados não são alterados.</p>
+    <label class="opcao"><input type="checkbox" id="checkTirarNuvem" checked> Tirar também estas contagens do consolidado automático</label>
     <div class="field">
       <label>Digite <b>${PALAVRA_CONFIRMACAO}</b> para confirmar</label>
       <input type="text" id="inputConfirmarReset" autocomplete="off">
@@ -40,14 +42,18 @@ document.getElementById('btnResetarDispositivo').addEventListener('click', async
         btnConfirmar.disabled = inputConfirmar.value.trim() !== PALAVRA_CONFIRMACAO;
       });
       overlay.querySelector('[data-acao="nao"]').addEventListener('click', () => fechar(false));
-      btnConfirmar.addEventListener('click', () => { if (!btnConfirmar.disabled) fechar(true); });
+      btnConfirmar.addEventListener('click', () => {
+        if (btnConfirmar.disabled) return;
+        tirarDaNuvem = overlay.querySelector('#checkTirarNuvem').checked;
+        fechar(true);
+      });
       inputConfirmar.focus();
     }
   });
 
   if (!confirmado) return;
 
-  const resultado = await resetarDadosDispositivo();
+  const resultado = await resetarDadosDispositivo({ manterNoConsolidado: !tirarDaNuvem });
   document.getElementById('statusResetDispositivo').innerHTML =
     `<i class="ic ic-ok" aria-hidden="true"></i> Resetado em ${new Date().toLocaleString('pt-BR')}: <b>${resultado.sessoesApagadas}</b> sessão(ões) e <b>${resultado.leiturasApagadas}</b> leitura(s) de log apagadas. ` +
     `Mantidos: base de produtos (${totalProdutos} códigos) e correções de EAN (${correcoes.length}).`;
@@ -64,6 +70,7 @@ function lerArquivoComoArrayBuffer(file) {
 }
 
 let sessoesImportadas = []; // { sessao_id, setor, operador, inicio, fim, dispositivo, arquivo, itens: [{sku,qtd}] }
+let modoAutomatico = false; // a tela mostra o consolidado da nuvem (nenhum arquivo escolhido)
 let desconhecidosImportados = []; // { ean, qtd, arquivo }
 let estoqueOnepet = null; // Map sku -> qtd_sistema — vem da base local (automático) ou de upload manual
 let produtosPorSku = new Map(); // sku -> { descricao, grupoLinha, subGrupo, estoque }
@@ -71,10 +78,16 @@ let produtosBase = []; // linhas da base local
 let estoqueManual = null; // só quando o gerente envia o arquivo que substitui a referência
 
 // Com arquivos carregados na tela, a atualização automática não recarrega a página — só avisa.
-window.__bipOcupado = () => sessoesImportadas.length > 0;
+window.__bipOcupado = () => !modoAutomatico && sessoesImportadas.length > 0;
 
 const analisarImportados = () => analisar({ sessoes: sessoesImportadas, produtos: produtosBase, desconhecidos: desconhecidosImportados, estoqueManual });
-const guardarParaDashboard = () => salvarConsolidacao({ sessoes: sessoesImportadas, desconhecidos: desconhecidosImportados, estoqueManual });
+// No modo automático não há arquivos para guardar: só a referência de estoque, se foi trocada.
+async function guardarParaDashboard() {
+  if (!modoAutomatico) return salvarConsolidacao({ sessoes: sessoesImportadas, desconhecidos: desconhecidosImportados, estoqueManual });
+  const anterior = await obterConsolidacao();
+  return salvarConsolidacao({ sessoes: anterior ? anterior.sessoes : [], desconhecidos: anterior ? anterior.desconhecidos : [], estoqueManual });
+}
+const nomeDaFonte = () => (modoAutomatico ? 'consolidado automático de todos os computadores' : 'arquivos .zip importados no Consolidador');
 
 const inputArquivos = document.getElementById('inputArquivos');
 const resumoArquivos = document.getElementById('resumoArquivos');
@@ -103,6 +116,28 @@ const produtosLocaisPromise = (async () => {
   }
 })();
 
+// Sem escolher arquivo nenhum, a tela já abre com o consolidado de todos os computadores.
+let montando = null;
+async function mostrarAutomatico() {
+  if (!modoAutomatico && sessoesImportadas.length) return; // o gestor está olhando arquivos do plano B
+  await produtosLocaisPromise;
+  const c = await carregarConsolidadoAutomatico();
+  if (!c || !c.sessoes.length) return;
+  modoAutomatico = true;
+  sessoesImportadas = precificar(c.sessoes.map((s) => ({ ...s, sessao_id: s.id, arquivo: s.fonte === 'zip' ? '.zip' : 'automático' })), produtosBase);
+  desconhecidosImportados = c.sessoes.flatMap((s) => s.desconhecidos || []);
+  estoqueManual = c.estoqueManual;
+  if (estoqueManual) estoqueOnepet = estoqueManual;
+  const aviso = document.getElementById('avisoAutomatico');
+  aviso.textContent = `Mostrando o consolidado automático de "${c.balanco.nome}": ${c.sessoes.length} sessão(ões) de todos os computadores, atualizado sozinho.`;
+  aviso.classList.remove('hidden');
+  document.getElementById('avisoSemBase').classList.toggle('hidden', produtosBase.length > 0);
+  renderizarResumo();
+}
+const atualizarAutomatico = () => { clearTimeout(montando); montando = setTimeout(mostrarAutomatico, 700); };
+window.addEventListener('bip:consolidado', atualizarAutomatico);
+mostrarAutomatico();
+
 function categoriaDoSku(sku) {
   const info = produtosPorSku.get(sku);
   return (info && info.grupoLinha) ? info.grupoLinha : 'Sem categoria';
@@ -113,6 +148,8 @@ inputArquivos.addEventListener('change', async () => {
   if (arquivos.length === 0) return;
   await produtosLocaisPromise;
 
+  modoAutomatico = false;
+  document.getElementById('avisoAutomatico').classList.add('hidden');
   sessoesImportadas = [];
   desconhecidosImportados = [];
   const idsVistos = new Set();
@@ -135,6 +172,7 @@ inputArquivos.addEventListener('change', async () => {
   }
 
   const problemas = []; // linhas que não puderam ser lidas, com o motivo
+  const desconhecidosPorArquivo = new Map(); // nome do .zip sem sufixo -> desconhecidos daquela sessão
   let temCientifica = false;
 
   for (const { nome, bytes } of entradas) {
@@ -173,6 +211,7 @@ inputArquivos.addEventListener('change', async () => {
 
     if (eDesconhecidos) {
       linhas.forEach((l) => desconhecidosImportados.push({ ean: l.codigo, qtd: l.qtd, arquivo: nome }));
+      desconhecidosPorArquivo.set(nome.replace(/_desconhecidos\.csv$/i, ''), linhas.map((l) => ({ ean: l.codigo, qtd: l.qtd })));
       continue;
     }
     if (!linhas.length) { ignorados.push(nome + ' (sem itens)'); continue; }
@@ -196,6 +235,8 @@ inputArquivos.addEventListener('change', async () => {
   resumoArquivos.innerHTML = `${sessoesImportadas.length} sessão(ões) e ${desconhecidosImportados.length} linha(s) de desconhecidos carregadas.` +
     (ignorados.length ? `<br><span style="color:var(--warn)">Ignorados: ${ignorados.map(escapar).join(', ')}</span>` : '') +
     (problemas.length ? `<div class="aviso-base ${temCientifica ? 'erro' : 'atencao'}">${problemas.length} problema(s) nos arquivos${temCientifica ? ' — códigos estragados pelo Excel: peça o .zip original ao operador' : ''}:<small>${problemas.slice(0, 20).map(escapar).join('<br>')}${problemas.length > 20 ? '<br>…' : ''}</small></div>` : '');
+
+  sessoesImportadas.forEach((s) => { s.desconhecidos = desconhecidosPorArquivo.get(s.arquivo.replace(/_sessao\.csv$/i, '')) || []; });
 
   // Os arquivos trazem só quantidade; os preços vêm da base deste computador.
   sessoesImportadas = precificar(sessoesImportadas, produtosBase);
@@ -404,7 +445,7 @@ document.getElementById('btnResumoIA').addEventListener('click', async () => {
   await produtosLocaisPromise;
 
   const textarea = document.getElementById('textoResumoIA');
-  textarea.value = textoResumo(analisarImportados(), { sessoes: sessoesImportadas.length, fonte: 'arquivos .zip importados no Consolidador' });
+  textarea.value = textoResumo(analisarImportados(), { sessoes: sessoesImportadas.length, fonte: nomeDaFonte() });
   textarea.classList.remove('hidden');
   document.getElementById('acoesResumoIA').classList.remove('hidden');
 });

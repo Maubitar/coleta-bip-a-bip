@@ -1,20 +1,21 @@
 // Gerado automaticamente a partir de js/src/corrigir.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "3044bb1";
+  var BUILD = "ead0045";
 
   // js/src/marca.js
-  var img = new Image();
-  img.onload = () => {
-    document.querySelectorAll(".topbar .brand, .so-imprimir").forEach((el) => {
-      const logo = img.cloneNode();
-      logo.className = "logo";
-      el.prepend(logo);
+  function colocar(seletor, arquivo) {
+    document.querySelectorAll(seletor).forEach((el) => {
+      const img = new Image();
+      img.className = "logo";
+      img.alt = "Pet's Go";
+      img.src = arquivo;
+      el.prepend(img);
       el.classList.add("com-logo");
     });
-  };
-  img.alt = "Pet's Go";
-  img.src = "logo-petsgo.png";
+  }
+  colocar(".topbar .brand", "icons/logo-cabecalho.png");
+  colocar(".so-imprimir", "icons/logo-cabecalho.png");
 
   // js/src/swRegistro.js
   var URL_PUBLICADA = "https://maubitar.github.io/coleta-bip-a-bip/";
@@ -179,6 +180,9 @@
       });
     });
   }
+  function avisar(evento = "bip:mudou") {
+    if (typeof window !== "undefined") window.dispatchEvent(new Event(evento));
+  }
   function reqProm(request) {
     return new Promise((resolve, reject) => {
       request.onsuccess = () => resolve(request.result);
@@ -206,7 +210,7 @@
   }
   async function salvarCorrecaoEan({ ean, sku, descricao, operador }) {
     const db = await abrirDB();
-    return tx(db, ["correcoes"], "readwrite", async (t) => {
+    const salvo = await tx(db, ["correcoes"], "readwrite", async (t) => {
       const registro2 = {
         ean: limparCodigo(ean),
         sku: String(sku).trim(),
@@ -217,6 +221,8 @@
       t.objectStore("correcoes").put(registro2);
       return registro2;
     });
+    avisar("bip:base-importada");
+    return salvo;
   }
   async function listarCorrecoes() {
     const db = await abrirDB();

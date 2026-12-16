@@ -1,13 +1,14 @@
-// Logo oficial Pets Go: basta colocar o arquivo logo-petsgo.png na pasta do app (ao lado do
-// index.html). Sem ele, o cabeçalho mostra o selo "PG" nas cores da marca.
-const img = new Image();
-img.onload = () => {
-  document.querySelectorAll('.topbar .brand, .so-imprimir').forEach((el) => {
-    const logo = img.cloneNode();
-    logo.className = 'logo';
-    el.prepend(logo);
+// Logo oficial Pet's Go. O arquivo original é logo-petsgo.png; o do cabeçalho é a mesma arte,
+// só redimensionada e com a margem azul vazia aparada (nada redesenhado, esticado ou recolorido).
+function colocar(seletor, arquivo) {
+  document.querySelectorAll(seletor).forEach((el) => {
+    const img = new Image();
+    img.className = 'logo';
+    img.alt = "Pet's Go";
+    img.src = arquivo;
+    el.prepend(img);
     el.classList.add('com-logo');
   });
-};
-img.alt = "Pet's Go";
-img.src = 'logo-petsgo.png';
+}
+colocar('.topbar .brand', 'icons/logo-cabecalho.png');
+colocar('.so-imprimir', 'icons/logo-cabecalho.png');

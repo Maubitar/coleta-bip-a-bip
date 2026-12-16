@@ -1,11 +1,51 @@
 import { listarSessoes, getConfig } from './db.js';
 import { renderizarStatusBase } from './statusBase.js';
 import { textoVersao } from './swRegistro.js';
-import { nomeDispositivoPadrao, formatarDataHora } from './util.js';
+import { nomeDispositivoPadrao, formatarDataHora, escapar as esc } from './util.js';
+import { ligarComputador } from './parearTela.js';
 
 const maquina = nomeDispositivoPadrao();
 document.getElementById('infoDispositivo').textContent = `Dispositivo: ${maquina}`;
 document.getElementById('infoVersao').textContent = textoVersao();
+
+// ---------- Ligar este computador ao balanço (uma única vez) ----------
+const nuvem = window.BipNuvem;
+const codigoDoLink = new URLSearchParams(location.hash.slice(1)).get('parear');
+if (codigoDoLink) history.replaceState(null, '', location.pathname + location.search);
+
+function desenharNuvem() {
+  const cartao = document.getElementById('cardNuvem');
+  if (!nuvem || !nuvem.configurada) { cartao.classList.add('hidden'); return; }
+  cartao.classList.remove('hidden');
+  const { aparelho, balanco, erro } = nuvem.situacao;
+  document.getElementById('nuvemLigado').classList.toggle('hidden', !aparelho);
+  document.getElementById('nuvemDesligado').classList.toggle('hidden', !!aparelho);
+  if (aparelho) {
+    document.getElementById('nuvemTexto').innerHTML = `<i class="ic ic-ok" aria-hidden="true"></i> Computador ligado${balanco ? ` ao <b>${esc(balanco.nome)}</b>` : ''}. As contagens vão sozinhas para o gestor.`;
+  } else {
+    document.getElementById('nuvemErro').textContent = erro || '';
+  }
+}
+
+document.getElementById('btnParear').addEventListener('click', async (ev) => {
+  ev.target.disabled = true;
+  await ligarComputador(document.getElementById('inputCodigo').value);
+  ev.target.disabled = false;
+  desenharNuvem();
+});
+document.getElementById('inputCodigo').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') document.getElementById('btnParear').click(); });
+window.addEventListener('bip:nuvem', desenharNuvem);
+window.addEventListener('bip:base', () => renderizarStatusBase([document.getElementById('statusBase')]));
+if (nuvem) {
+  nuvem.pronto.then(async () => {
+    desenharNuvem();
+    if (codigoDoLink && !nuvem.situacao.aparelho) {
+      document.getElementById('inputCodigo').value = codigoDoLink;
+      await ligarComputador(codigoDoLink);
+      desenharNuvem();
+    }
+  });
+}
 
 (async () => {
   const ultimoBackup = await getConfig('ultimoBackupEm', null);

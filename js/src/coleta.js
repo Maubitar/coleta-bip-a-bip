@@ -267,12 +267,7 @@ async function entrarNaSessao(sessaoId) {
   document.getElementById('cardSugestaoEan').classList.add('hidden');
   document.getElementById('painelAtual').classList.remove('alerta-repeticao');
   document.getElementById('avisoRepeticao').classList.add('hidden');
-  const [produtos, correcoes] = await Promise.all([obterTodosProdutos(), listarCorrecoes()]);
-  skusComCodigoRepetido = new Set(produtos.filter((p) => p.codigoRepetido).map((p) => p.sku));
-  indiceEansConhecidos = [
-    ...produtos.filter((p) => !p.ean.startsWith('SEM-EAN:')).map((p) => ({ ean: p.ean, sku: p.sku, descricao: p.descricao })),
-    ...correcoes.map((c) => ({ ean: c.ean, sku: c.sku, descricao: c.descricao })),
-  ];
+  await carregarIndiceDaBase();
 
   document.getElementById('hdrSetor').textContent = sessao.setor;
   document.getElementById('hdrOperador').textContent = sessao.operador;
@@ -293,6 +288,31 @@ async function entrarNaSessao(sessaoId) {
   elInputLeitura.value = '';
   elInputLeitura.focus();
 }
+
+async function carregarIndiceDaBase() {
+  const [produtos, correcoes] = await Promise.all([obterTodosProdutos(), listarCorrecoes()]);
+  skusComCodigoRepetido = new Set(produtos.filter((p) => p.codigoRepetido).map((p) => p.sku));
+  indiceEansConhecidos = [
+    ...produtos.filter((p) => !p.ean.startsWith('SEM-EAN:')).map((p) => ({ ean: p.ean, sku: p.sku, descricao: p.descricao })),
+    ...correcoes.map((c) => ({ ean: c.ean, sku: c.sku, descricao: c.descricao })),
+  ];
+}
+
+const avisarSobreBase = () => renderizarStatusBase([document.getElementById('avisoBaseSessao'), document.getElementById('avisoBaseContagem')], { somenteProblemas: true });
+// A lista de produtos pode chegar do gestor com a tela já aberta.
+window.addEventListener('bip:base', async () => {
+  await carregarIndiceDaBase();
+  await avisarSobreBase();
+  toast('Lista de produtos atualizada pelo gestor.', '');
+});
+
+// O gestor abriu um balanço novo (ou esta contagem ficou de fora): avisa, sem travar a bipagem.
+async function conferirBalanco() {
+  const balanco = window.BipNuvem && window.BipNuvem.situacao.aparelho && window.BipNuvem.situacao.balanco;
+  const s = balanco && sessaoAtual ? await obterSessao(sessaoAtual.id) : null;
+  document.getElementById('avisoBalancoAntigo').classList.toggle('hidden', !(s && s.balancoId && s.balancoId !== balanco.balancoId));
+}
+window.addEventListener('bip:nuvem', conferirBalanco);
 
 function metaAtual() {
   return { setor: sessaoAtual.setor, operador: sessaoAtual.operador, maquina };
@@ -535,7 +555,7 @@ document.getElementById('btnVoltarContagem').addEventListener('click', () => {
 });
 
 async function confirmarFinalizacao() {
-  const ok = await confirmar('Finalizar sessão? Depois disso ela vira somente leitura e os arquivos serão exportados.');
+  const ok = await confirmar('Finalizar sessão? Depois disso ela vira somente leitura.');
   if (!ok) return;
 
   const fim = agoraISO();
@@ -543,10 +563,35 @@ async function confirmarFinalizacao() {
   sessaoAtual.fim = fim;
   sessaoAtual.status = 'finalizada';
 
-  await exportarArquivosSessao(sessaoAtual);
-
-  mostrarView('concluido');
+  await concluir();
 }
+
+// Com a nuvem ligada não há arquivo nenhum: a contagem chega sozinha ao painel do gestor.
+// O .zip fica como plano B — e é baixado na hora só quando este computador não está ligado.
+async function concluir() {
+  const nuvem = window.BipNuvem;
+  const ligado = !!(nuvem && nuvem.situacao.aparelho);
+  const titulo = document.getElementById('concluidoTitulo');
+  const texto = document.getElementById('concluidoTexto');
+  const botao = document.getElementById('btnBaixarZip');
+  mostrarView('concluido');
+
+  if (!ligado) {
+    await exportarArquivosSessao(sessaoAtual);
+    titulo.textContent = 'Sessão finalizada e exportada';
+    texto.textContent = 'O arquivo .zip desta sessão foi baixado. Envie para o computador do gestor.';
+    botao.textContent = 'Baixar o .zip de novo';
+    return;
+  }
+  titulo.textContent = 'Sessão finalizada';
+  texto.textContent = 'Enviando para o painel do gestor…';
+  botao.textContent = 'Baixar .zip (plano B, sem internet)';
+  const enviado = await nuvem.aguardarEnvio(sessaoAtual.id);
+  texto.textContent = enviado
+    ? 'Contagem enviada ao painel do gestor. Não precisa fazer mais nada.'
+    : 'Sem internet agora. A contagem está salva e será enviada sozinha quando a conexão voltar (deixe o app aberto). Se não houver internet hoje, baixe o .zip e entregue ao gestor.';
+}
+document.getElementById('btnBaixarZip').addEventListener('click', () => exportarArquivosSessao(sessaoAtual));
 document.getElementById('btnConfirmarFinalizar').addEventListener('click', confirmarFinalizacao);
 
 // ---------------- Atalhos globais F2 / F9 / F12 ----------------
@@ -561,7 +606,7 @@ document.addEventListener('keydown', (ev) => {
 // ---------------- Inicialização ----------------
 
 (async () => {
-  renderizarStatusBase([document.getElementById('avisoBaseSessao'), document.getElementById('avisoBaseContagem')], { somenteProblemas: true });
+  avisarSobreBase();
   await popularSetores();
   await popularOperadores();
   await popularSessoesAbertas();

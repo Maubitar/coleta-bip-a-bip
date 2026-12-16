@@ -8,7 +8,7 @@
 // IMPORTANTE: rode "node build.mjs" antes de publicar. Ele grava um CACHE_NAME novo sempre que
 // qualquer arquivo do app muda. O navegador só percebe que há versão nova porque o conteúdo
 // deste arquivo mudou — foi a falta disso que deixou computadores presos numa versão antiga.
-const CACHE_NAME = 'bipabip-2.1.0-3044bb1';
+const CACHE_NAME = 'bipabip-3.0.0-ead0045';
 const ARQUIVOS = [
   './',
   './index.html',
@@ -16,6 +16,7 @@ const ARQUIVOS = [
   './consolidador.html',
   './corrigir.html',
   './dashboard.html',
+  './painel.html',
   './historico.html',
   './config.html',
   './css/style.css',
@@ -26,9 +27,17 @@ const ARQUIVOS = [
   './js/historico.js',
   './js/config.js',
   './js/dashboard.js',
+  './js/painel.js',
+  './js/nuvem.js',
+  './nuvem-config.js',
   './versao.json',
   './manifest.webmanifest',
-  './icons/icon.svg',
+  './icons/favicon-32.png',
+  './icons/apple-touch-icon.png',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+  './icons/icon-maskable-512.png',
+  './icons/logo-cabecalho.png',
   './logo-petsgo.png',
 ];
 
@@ -63,6 +72,8 @@ const TIMEOUT_REDE_MS = 3000;
 
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
+  // Só os arquivos do próprio app. A conversa com o Firebase passa direto (nunca vai para o cache).
+  if (new URL(event.request.url).origin !== self.location.origin) return;
   event.respondWith(buscarComPrioridadeDeRede(event.request));
 });
 

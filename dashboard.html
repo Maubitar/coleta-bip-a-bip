@@ -6,13 +6,14 @@
 <title>Dashboard do Estoque — Bip-a-Bip</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#1e3f90">
-<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="icon" href="icons/favicon-32.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body class="pagina-dashboard">
 <div class="topbar">
   <div class="brand"><span>Dashboard do Estoque</span></div>
-  <div><a href="consolidador.html" class="btn ghost"><i class="ic ic-voltar" aria-hidden="true"></i>Área do Gerente</a></div>
+  <div><a href="painel.html" class="btn ghost">Painel ao vivo</a> <a href="consolidador.html" class="btn ghost"><i class="ic ic-voltar" aria-hidden="true"></i>Área do Gerente</a></div>
 </div>
 
 <div class="container" id="view-login">
@@ -37,8 +38,9 @@
     <h2>De onde vêm os números</h2>
     <div class="field">
       <select id="selectFonte">
+        <option value="automatico" disabled>Consolidado automático — todos os computadores (tempo real)</option>
         <option value="dispositivo">Sessões deste computador (inclui as que estão em andamento)</option>
-        <option value="consolidado">Arquivos .zip importados no Consolidador (vários setores / PCs)</option>
+        <option value="consolidado">Plano B: arquivos .zip importados no Consolidador</option>
       </select>
     </div>
     <div id="listaSessoes"></div>
@@ -107,7 +109,7 @@
       <h2><i class="ic ic-alvo" aria-hidden="true"></i>Prioridade de Ajuste</h2>
       <p class="nota">Ordenada pelo maior impacto em R$ de custo. Diferença é o resultado esperado de contar o estoque de verdade — a lista serve para decidir por onde começar.</p>
       <label class="opcao nao-imprimir"><input type="checkbox" id="checkNaoContados"> Incluir produtos com estoque no Onepet que ainda não foram contados</label>
-      <div class="tabela-scroll"><table class="c3 c4 c5 c6"><thead><tr><th>SKU</th><th>Descrição</th><th>Contado</th><th>Onepet</th><th>Dif. (un.)</th><th>Dif. (R$)</th><th>Setor</th></tr></thead><tbody id="tPrioridade"></tbody></table></div>
+      <div class="tabela-scroll"><table class="c3 c4 c5 c6"><thead><tr><th>SKU</th><th>Descrição</th><th>Contado</th><th>Onepet</th><th>Dif. (un.)</th><th>Dif. (R$)</th><th>Setor [computador]</th></tr></thead><tbody id="tPrioridade"></tbody></table></div>
       <p class="nota" id="notaPrioridade"></p>
     </div>
 
@@ -148,6 +150,8 @@
 </div>
 
 <div id="toastContainer"></div>
+<script src="nuvem-config.js"></script>
+<script src="js/nuvem.js"></script>
 <script src="js/dashboard.js"></script>
 </body>
 </html>

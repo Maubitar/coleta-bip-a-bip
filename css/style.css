@@ -134,7 +134,7 @@ label { display: block; font-size: 0.95rem; font-weight: 700; color: var(--text-
   background: var(--dourado); color: var(--azul); font-weight: 900; font-size: 1.05rem;
 }
 .topbar .brand.com-logo::before { display: none; }
-.logo { height: 46px; width: auto; max-width: 180px; object-fit: contain; background: #fff; border-radius: 10px; padding: 3px 6px; }
+.logo { height: 72px; width: auto; border-radius: 8px; flex: 0 0 auto; }
 .topbar .btn.ghost { color: #fff; border-color: rgba(255, 255, 255, 0.55); }
 .topbar .btn.ghost:hover { background: rgba(255, 255, 255, 0.14); border-color: #fff; }
 #infoDispositivo { color: #d7def2 !important; font-size: 0.9rem !important; }
@@ -304,7 +304,7 @@ summary { cursor: pointer; font-weight: 700; padding: 0.75em 0; color: var(--azu
   body { display: block; font-size: 10.5pt; }
   .topbar, .nao-imprimir, button, .toast, .aviso-versao, .carregando { display: none !important; }
   .so-imprimir { display: block; border-bottom: 3px solid var(--azul); margin-bottom: 0.8em; }
-  .so-imprimir .logo { height: 34px; }
+  .so-imprimir .logo { height: 80px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .pagina-dashboard .container { max-width: none; padding: 0; }
   .card { padding: 0.7em 0; border: none; border-bottom: 1px solid var(--border); border-radius: 0; margin-bottom: 0.7em; box-shadow: none; }
   .card h2 { break-after: avoid; }
@@ -320,3 +320,25 @@ summary { cursor: pointer; font-weight: 700; padding: 0.75em 0; color: var(--azu
   tr { break-inside: avoid; }
   .aviso-base { background: none; color: #111; font-size: 11pt; }
 }
+
+/* ---------- 3.0: abertura, nuvem e painel ---------- */
+.abertura { display: flex; justify-content: center; margin: 0.4em 0 1em; }
+.abertura img { width: min(260px, 62vw); height: auto; border-radius: 18px; box-shadow: var(--sombra); }
+.indicador-nuvem { display: inline-flex; align-items: center; gap: 0.45em; padding: 0.3em 0.8em; border-radius: 999px; background: #fff; color: #111; font-size: 0.95rem; font-weight: 800; white-space: nowrap; }
+.indicador-nuvem::before { content: ''; width: 0.7em; height: 0.7em; border-radius: 50%; background: var(--ok); }
+.indicador-nuvem.sincronizando::before { background: var(--dourado); }
+.indicador-nuvem.offline::before { background: var(--warn); }
+.indicador-nuvem.erro::before { background: var(--danger); }
+.campo-codigo { font-size: 1.5rem; letter-spacing: 0.15em; text-transform: uppercase; }
+.codigo-pareamento { font-size: 2.6rem; font-weight: 800; letter-spacing: 0.12em; color: var(--azul); user-select: all; }
+.qr svg { width: 190px; height: 190px; background: #fff; }
+.situacao { font-weight: 700; }
+.situacao.ok { color: var(--ok); }
+.situacao.atencao { color: var(--warn); }
+.situacao.alerta { color: var(--danger); }
+@media (max-width: 700px) {
+  .logo { height: 52px; }
+  .topbar { flex-wrap: wrap; }
+  .indicador-nuvem { font-size: 0.85rem; }
+}
+@media (min-width: 701px) { .kpis.tres { grid-template-columns: repeat(3, 1fr); } .kpis.tres .principal { grid-column: auto; } }

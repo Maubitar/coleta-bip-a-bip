@@ -1,20 +1,21 @@
 // Gerado automaticamente a partir de js/src/consolidador.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "3044bb1";
+  var BUILD = "ead0045";
 
   // js/src/marca.js
-  var img = new Image();
-  img.onload = () => {
-    document.querySelectorAll(".topbar .brand, .so-imprimir").forEach((el) => {
-      const logo = img.cloneNode();
-      logo.className = "logo";
-      el.prepend(logo);
+  function colocar(seletor, arquivo) {
+    document.querySelectorAll(seletor).forEach((el) => {
+      const img = new Image();
+      img.className = "logo";
+      img.alt = "Pet's Go";
+      img.src = arquivo;
+      el.prepend(img);
       el.classList.add("com-logo");
     });
-  };
-  img.alt = "Pet's Go";
-  img.src = "logo-petsgo.png";
+  }
+  colocar(".topbar .brand", "icons/logo-cabecalho.png");
+  colocar(".so-imprimir", "icons/logo-cabecalho.png");
 
   // js/src/swRegistro.js
   var URL_PUBLICADA = "https://maubitar.github.io/coleta-bip-a-bip/";
@@ -560,6 +561,9 @@
       });
     });
   }
+  function avisar(evento = "bip:mudou") {
+    if (typeof window !== "undefined") window.dispatchEvent(new Event(evento));
+  }
   function reqProm(request) {
     return new Promise((resolve, reject) => {
       request.onsuccess = () => resolve(request.result);
@@ -598,9 +602,31 @@
       return todas.sort((a, b) => new Date(b.data_correcao) - new Date(a.data_correcao));
     });
   }
-  async function resetarDadosDispositivo() {
+  async function listarSessoes({ maquina = null, status = null } = {}) {
     const db = await abrirDB();
-    return tx(db, ["sessoes", "log", "itens", "config"], "readwrite", async (t) => {
+    return tx(db, ["sessoes"], "readonly", async (t) => {
+      const todas = await reqProm(t.objectStore("sessoes").getAll());
+      return todas.filter((s) => (maquina ? s.maquina === maquina : true) && (status ? s.status === status : true));
+    });
+  }
+  async function obterItensSessao(sessaoId) {
+    const db = await abrirDB();
+    return tx(db, ["itens"], "readonly", async (t) => {
+      const idx = t.objectStore("itens").index("sessaoId");
+      return await reqProm(idx.getAll(IDBKeyRange.only(sessaoId)));
+    });
+  }
+  async function anotarExclusao(t, sessoes) {
+    const alvo = sessoes.filter((s) => s && s.balancoId && s.balancoId !== "fora").map((s) => ({ sessaoId: s.id, balancoId: s.balancoId }));
+    if (!alvo.length) return;
+    const store = t.objectStore("config");
+    const atual = await reqProm(store.get("nuvemExcluir"));
+    store.put({ key: "nuvemExcluir", value: [...atual ? atual.value : [], ...alvo] });
+  }
+  async function resetarDadosDispositivo({ manterNoConsolidado = false } = {}) {
+    const db = await abrirDB();
+    const apagados = await tx(db, ["sessoes", "log", "itens", "config"], "readwrite", async (t) => {
+      if (!manterNoConsolidado) await anotarExclusao(t, await reqProm(t.objectStore("sessoes").getAll()));
       t.objectStore("config").delete("consolidacaoAtual");
       const totalSessoes = await reqProm(t.objectStore("sessoes").count());
       const totalLog = await reqProm(t.objectStore("log").count());
@@ -609,6 +635,8 @@
       await reqProm(t.objectStore("itens").clear());
       return { sessoesApagadas: totalSessoes, leiturasApagadas: totalLog };
     });
+    avisar();
+    return apagados;
   }
 
   // js/src/auth.js
@@ -782,7 +810,8 @@
         linha.qtd += i.qtd;
         linha.custoTotal += custo;
         linha.vendaTotal += venda;
-        linha.setores.set(s.setor, (linha.setores.get(s.setor) || 0) + i.qtd);
+        const origem = s.dispositivo ? `${s.setor} [${s.dispositivo}]` : s.setor;
+        linha.setores.set(origem, (linha.setores.get(origem) || 0) + i.qtd);
         porSku.set(i.sku, linha);
       });
     });
@@ -952,6 +981,63 @@
       })
     }));
   }
+  async function carregarSessoesDoDispositivo() {
+    const sessoes = (await listarSessoes({})).sort((a, b) => new Date(b.inicio) - new Date(a.inicio));
+    return Promise.all(sessoes.map(async (s) => {
+      const itens = (await obterItensSessao(s.id)).filter((i) => i.qtd !== 0);
+      const desconhecido = (i) => String(i.chave).startsWith("DESCONHECIDO:");
+      return {
+        id: s.id,
+        setor: s.setor,
+        operador: s.operador,
+        inicio: s.inicio,
+        fim: s.fim,
+        status: s.status,
+        dispositivo: s.maquina,
+        balancoId: s.balancoId,
+        itens: itens.filter((i) => !desconhecido(i)).map((i) => ({
+          sku: i.sku,
+          descricao: i.descricao,
+          qtd: i.qtd
+        })),
+        desconhecidos: itens.filter(desconhecido).map((i) => ({ ean: i.ean, qtd: i.qtd }))
+      };
+    }));
+  }
+  async function carregarConsolidadoAutomatico() {
+    const nuvem = await getConfig("nuvemConsolidado", null);
+    if (!nuvem || !nuvem.balanco) return null;
+    const { balanco } = nuvem;
+    const porId = /* @__PURE__ */ new Map();
+    let zipDeOutroBalanco = 0;
+    const zip = await obterConsolidacao();
+    for (const s of zip ? zip.sessoes : []) {
+      const id = s.sessao_id || s.id;
+      if (s.inicio && s.inicio < balanco.iniciadoEm) {
+        zipDeOutroBalanco++;
+        continue;
+      }
+      porId.set(id, { ...s, id, desconhecidos: s.desconhecidos || [], fonte: "zip" });
+    }
+    for (const s of nuvem.sessoes) {
+      const doZip = porId.get(s.id);
+      if (doZip && s.status !== "finalizada") continue;
+      porId.set(s.id, { ...s, fonte: "nuvem" });
+    }
+    for (const s of await carregarSessoesDoDispositivo()) {
+      if (s.balancoId === balanco.balancoId || !s.balancoId && s.inicio >= balanco.iniciadoEm) porId.set(s.id, { ...s, fonte: "local" });
+      else porId.delete(s.id);
+    }
+    for (const x of await getConfig("nuvemExcluir", [])) porId.delete(x.sessaoId);
+    return {
+      balanco,
+      atualizadoEm: nuvem.atualizadoEm,
+      dispositivos: nuvem.dispositivos,
+      sessoes: [...porId.values()].sort((a, b) => a.inicio < b.inicio ? 1 : -1),
+      estoqueManual: zip ? zip.estoqueManual : null,
+      zipDeOutroBalanco
+    };
+  }
   async function salvarConsolidacao({ sessoes, desconhecidos, estoqueManual: estoqueManual2 }) {
     await setConfig(CHAVE_CONSOLIDACAO, {
       em: (/* @__PURE__ */ new Date()).toISOString(),
@@ -960,17 +1046,25 @@
       estoqueManual: estoqueManual2 ? [...estoqueManual2.entries()] : null
     });
   }
+  async function obterConsolidacao() {
+    const c = await getConfig(CHAVE_CONSOLIDACAO, null);
+    if (!c) return null;
+    const sessoes = c.sessoes.map((s) => ({ ...s, desconhecidos: s.desconhecidos || [], itens: s.itens.map((i) => ({ sku: i.sku, qtd: i.qtd })) }));
+    return { ...c, sessoes, estoqueManual: c.estoqueManual ? new Map(c.estoqueManual) : null };
+  }
 
   // js/src/consolidador.js
   montarGateSenha({ onLiberado: () => document.getElementById("view-consolidador").classList.remove("hidden") });
   var PALAVRA_CONFIRMACAO = "APAGAR";
   document.getElementById("btnResetarDispositivo").addEventListener("click", async () => {
     const [totalProdutos, correcoes] = await Promise.all([contarProdutos(), listarCorrecoes()]);
+    let tirarDaNuvem = true;
     const confirmado = await abrirModal(`
     <h3 style="color:var(--danger)"><i class="ic ic-lixeira" aria-hidden="true"></i>Resetar dados deste dispositivo</h3>
     <p style="color:var(--text-dim)">Isso apaga <b>todas as sessões de contagem</b> (finalizadas ou em andamento) e o log deste dispositivo — como se o app tivesse acabado de ser instalado.</p>
     <p style="color:var(--text-dim)">A base de produtos (<b>${totalProdutos}</b> códigos), as correções de EAN (<b>${correcoes.length}</b>) e as configurações do dispositivo <b>não são apagadas</b>.</p>
-    <p style="color:var(--danger);font-weight:700">Esta ação não pode ser desfeita. Ela afeta só este dispositivo — outros PCs e arquivos já exportados não são alterados.</p>
+    <p style="color:var(--danger);font-weight:700">Esta ação não pode ser desfeita. Outros PCs e arquivos já exportados não são alterados.</p>
+    <label class="opcao"><input type="checkbox" id="checkTirarNuvem" checked> Tirar também estas contagens do consolidado automático</label>
     <div class="field">
       <label>Digite <b>${PALAVRA_CONFIRMACAO}</b> para confirmar</label>
       <input type="text" id="inputConfirmarReset" autocomplete="off">
@@ -988,25 +1082,33 @@
         });
         overlay.querySelector('[data-acao="nao"]').addEventListener("click", () => fechar(false));
         btnConfirmar.addEventListener("click", () => {
-          if (!btnConfirmar.disabled) fechar(true);
+          if (btnConfirmar.disabled) return;
+          tirarDaNuvem = overlay.querySelector("#checkTirarNuvem").checked;
+          fechar(true);
         });
         inputConfirmar.focus();
       }
     });
     if (!confirmado) return;
-    const resultado = await resetarDadosDispositivo();
+    const resultado = await resetarDadosDispositivo({ manterNoConsolidado: !tirarDaNuvem });
     document.getElementById("statusResetDispositivo").innerHTML = `<i class="ic ic-ok" aria-hidden="true"></i> Resetado em ${(/* @__PURE__ */ new Date()).toLocaleString("pt-BR")}: <b>${resultado.sessoesApagadas}</b> sessão(ões) e <b>${resultado.leiturasApagadas}</b> leitura(s) de log apagadas. Mantidos: base de produtos (${totalProdutos} códigos) e correções de EAN (${correcoes.length}).`;
     toast("Dados de contagem deste dispositivo foram resetados.", "");
   });
   var sessoesImportadas = [];
+  var modoAutomatico = false;
   var desconhecidosImportados = [];
   var estoqueOnepet = null;
   var produtosPorSku = /* @__PURE__ */ new Map();
   var produtosBase = [];
   var estoqueManual = null;
-  window.__bipOcupado = () => sessoesImportadas.length > 0;
+  window.__bipOcupado = () => !modoAutomatico && sessoesImportadas.length > 0;
   var analisarImportados = () => analisar({ sessoes: sessoesImportadas, produtos: produtosBase, desconhecidos: desconhecidosImportados, estoqueManual });
-  var guardarParaDashboard = () => salvarConsolidacao({ sessoes: sessoesImportadas, desconhecidos: desconhecidosImportados, estoqueManual });
+  async function guardarParaDashboard() {
+    if (!modoAutomatico) return salvarConsolidacao({ sessoes: sessoesImportadas, desconhecidos: desconhecidosImportados, estoqueManual });
+    const anterior = await obterConsolidacao();
+    return salvarConsolidacao({ sessoes: anterior ? anterior.sessoes : [], desconhecidos: anterior ? anterior.desconhecidos : [], estoqueManual });
+  }
+  var nomeDaFonte = () => modoAutomatico ? "consolidado automático de todos os computadores" : "arquivos .zip importados no Consolidador";
   var inputArquivos = document.getElementById("inputArquivos");
   var resumoArquivos = document.getElementById("resumoArquivos");
   var cardResumo = document.getElementById("cardResumo");
@@ -1028,6 +1130,29 @@
       document.getElementById("resumoOnepet").textContent = `Referência carregada automaticamente da base local: ${produtosPorSku.size} produtos com estoque do Onepet.`;
     }
   })();
+  var montando = null;
+  async function mostrarAutomatico() {
+    if (!modoAutomatico && sessoesImportadas.length) return;
+    await produtosLocaisPromise;
+    const c = await carregarConsolidadoAutomatico();
+    if (!c || !c.sessoes.length) return;
+    modoAutomatico = true;
+    sessoesImportadas = precificar(c.sessoes.map((s) => ({ ...s, sessao_id: s.id, arquivo: s.fonte === "zip" ? ".zip" : "automático" })), produtosBase);
+    desconhecidosImportados = c.sessoes.flatMap((s) => s.desconhecidos || []);
+    estoqueManual = c.estoqueManual;
+    if (estoqueManual) estoqueOnepet = estoqueManual;
+    const aviso = document.getElementById("avisoAutomatico");
+    aviso.textContent = `Mostrando o consolidado automático de "${c.balanco.nome}": ${c.sessoes.length} sessão(ões) de todos os computadores, atualizado sozinho.`;
+    aviso.classList.remove("hidden");
+    document.getElementById("avisoSemBase").classList.toggle("hidden", produtosBase.length > 0);
+    renderizarResumo();
+  }
+  var atualizarAutomatico = () => {
+    clearTimeout(montando);
+    montando = setTimeout(mostrarAutomatico, 700);
+  };
+  window.addEventListener("bip:consolidado", atualizarAutomatico);
+  mostrarAutomatico();
   function categoriaDoSku(sku) {
     const info = produtosPorSku.get(sku);
     return info && info.grupoLinha ? info.grupoLinha : "Sem categoria";
@@ -1036,6 +1161,8 @@
     const arquivos = Array.from(inputArquivos.files);
     if (arquivos.length === 0) return;
     await produtosLocaisPromise;
+    modoAutomatico = false;
+    document.getElementById("avisoAutomatico").classList.add("hidden");
     sessoesImportadas = [];
     desconhecidosImportados = [];
     const idsVistos = /* @__PURE__ */ new Set();
@@ -1055,6 +1182,7 @@
       }
     }
     const problemas = [];
+    const desconhecidosPorArquivo = /* @__PURE__ */ new Map();
     let temCientifica = false;
     for (const { nome, bytes } of entradas) {
       const eSessao = /_sessao\.csv$/i.test(nome);
@@ -1090,6 +1218,7 @@
       }
       if (eDesconhecidos) {
         linhas.forEach((l) => desconhecidosImportados.push({ ean: l.codigo, qtd: l.qtd, arquivo: nome }));
+        desconhecidosPorArquivo.set(nome.replace(/_desconhecidos\.csv$/i, ""), linhas.map((l) => ({ ean: l.codigo, qtd: l.qtd })));
         continue;
       }
       if (!linhas.length) {
@@ -1116,6 +1245,9 @@
       });
     }
     resumoArquivos.innerHTML = `${sessoesImportadas.length} sessão(ões) e ${desconhecidosImportados.length} linha(s) de desconhecidos carregadas.` + (ignorados.length ? `<br><span style="color:var(--warn)">Ignorados: ${ignorados.map(escapar).join(", ")}</span>` : "") + (problemas.length ? `<div class="aviso-base ${temCientifica ? "erro" : "atencao"}">${problemas.length} problema(s) nos arquivos${temCientifica ? " — códigos estragados pelo Excel: peça o .zip original ao operador" : ""}:<small>${problemas.slice(0, 20).map(escapar).join("<br>")}${problemas.length > 20 ? "<br>…" : ""}</small></div>` : "");
+    sessoesImportadas.forEach((s) => {
+      s.desconhecidos = desconhecidosPorArquivo.get(s.arquivo.replace(/_sessao\.csv$/i, "")) || [];
+    });
     sessoesImportadas = precificar(sessoesImportadas, produtosBase);
     document.getElementById("avisoSemBase").classList.toggle("hidden", produtosBase.length > 0);
     renderizarResumo();
@@ -1298,7 +1430,7 @@
     }
     await produtosLocaisPromise;
     const textarea = document.getElementById("textoResumoIA");
-    textarea.value = textoResumo(analisarImportados(), { sessoes: sessoesImportadas.length, fonte: "arquivos .zip importados no Consolidador" });
+    textarea.value = textoResumo(analisarImportados(), { sessoes: sessoesImportadas.length, fonte: nomeDaFonte() });
     textarea.classList.remove("hidden");
     document.getElementById("acoesResumoIA").classList.remove("hidden");
   });

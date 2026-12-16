@@ -8,8 +8,8 @@ import { readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const VERSAO = '2.1.0';
-const PAGINAS = ['index', 'coleta', 'consolidador', 'corrigir', 'historico', 'config', 'dashboard'];
+const VERSAO = '3.0.0';
+const PAGINAS = ['nuvem', 'index', 'coleta', 'consolidador', 'corrigir', 'historico', 'config', 'dashboard', 'painel'];
 
 process.chdir(dirname(fileURLToPath(import.meta.url)));
 
@@ -19,17 +19,17 @@ const hash = createHash('sha1');
 const fontes = [
   ...readdirSync('js/src').sort().map((f) => `js/src/${f}`),
   ...readdirSync('.').filter((f) => f.endsWith('.html')).sort(),
-  'css/style.css', 'manifest.webmanifest', 'icons/icon.svg',
+  'css/style.css', 'manifest.webmanifest', 'nuvem-config.js', 'package.json',
 ];
 fontes.forEach((f) => hash.update(f + readFileSync(f, 'utf8').replace(/\r/g, '')));
-if (existsSync('logo-petsgo.png')) hash.update(readFileSync('logo-petsgo.png'));
+['logo-petsgo.png', ...readdirSync('icons').sort().map((f) => `icons/${f}`)].filter(existsSync).forEach((f) => hash.update(readFileSync(f)));
 const BUILD = hash.digest('hex').slice(0, 7);
 
 const esbuild = process.env.ESBUILD ? `"${process.env.ESBUILD}"` : 'npx --yes esbuild@0.28.2';
 const aspas = (v) => (process.platform === 'win32' ? `"\\"${v}\\""` : `'"${v}"'`);
 for (const p of PAGINAS) {
   const saida = execSync(
-    `${esbuild} js/src/${p}.js --bundle --format=iife --charset=utf8 --log-level=warning --define:__VERSAO__=${aspas(VERSAO)} --define:__BUILD__=${aspas(BUILD)}`,
+    `${esbuild} js/src/${p}.js --bundle ${p === 'nuvem' ? '--minify --legal-comments=eof ' : ''}--format=iife --charset=utf8 --log-level=warning --define:__VERSAO__=${aspas(VERSAO)} --define:__BUILD__=${aspas(BUILD)}`,
     { encoding: 'utf8', maxBuffer: 20 * 1024 * 1024 },
   );
   writeFileSync(`js/${p}.js`, `// Gerado automaticamente a partir de js/src/${p}.js — não editar direto. Ver js/src/.\n${saida}`);

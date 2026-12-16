@@ -74,6 +74,11 @@ function tx(db, stores, modo, executor) {
   });
 }
 
+// Avisa a sincronização (js/nuvem.js) de que algo mudou no banco. Não custa nada ao bipar.
+function avisar(evento = 'bip:mudou') {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(evento));
+}
+
 function reqProm(request) {
   return new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
@@ -159,7 +164,7 @@ export async function buscarProdutoPorSku(sku) {
 
 export async function salvarCorrecaoEan({ ean, sku, descricao, operador }) {
   const db = await abrirDB();
-  return tx(db, ['correcoes'], 'readwrite', async (t) => {
+  const salvo = await tx(db, ['correcoes'], 'readwrite', async (t) => {
     const registro = {
       ean: limparCodigo(ean),
       sku: String(sku).trim(),
@@ -170,6 +175,8 @@ export async function salvarCorrecaoEan({ ean, sku, descricao, operador }) {
     t.objectStore('correcoes').put(registro);
     return registro;
   });
+  avisar('bip:base-importada'); // a correção segue para os outros computadores junto da lista
+  return salvo;
 }
 
 export async function listarCorrecoes() {
@@ -234,15 +241,16 @@ export async function buscarProdutoPorEanComCorrecao(ean) {
 
 export async function criarSessao(sessao) {
   const db = await abrirDB();
-  return tx(db, ['sessoes'], 'readwrite', async (t) => {
+  await tx(db, ['sessoes'], 'readwrite', async (t) => {
     t.objectStore('sessoes').put(sessao);
-    return sessao;
   });
+  avisar();
+  return sessao;
 }
 
 export async function atualizarSessao(id, patch) {
   const db = await abrirDB();
-  return tx(db, ['sessoes'], 'readwrite', async (t) => {
+  const atualizada = await tx(db, ['sessoes'], 'readwrite', async (t) => {
     const store = t.objectStore('sessoes');
     const atual = await reqProm(store.get(id));
     if (!atual) throw new Error('Sessão não encontrada: ' + id);
@@ -250,6 +258,8 @@ export async function atualizarSessao(id, patch) {
     store.put(nova);
     return nova;
   });
+  avisar();
+  return atualizada;
 }
 
 export async function obterSessao(id) {
@@ -278,6 +288,43 @@ export async function obterItensSessao(sessaoId) {
   return tx(db, ['itens'], 'readonly', async (t) => {
     const idx = t.objectStore('itens').index('sessaoId');
     return await reqProm(idx.getAll(IDBKeyRange.only(sessaoId)));
+  });
+}
+
+// Itens e versão (número da última leitura registrada) lidos no mesmo instante.
+export async function fotografarSessao(sessaoId) {
+  const db = await abrirDB();
+  return tx(db, ['itens', 'log'], 'readonly', async (t) => {
+    const faixa = IDBKeyRange.only(sessaoId);
+    const itens = reqProm(t.objectStore('itens').index('sessaoId').getAll(faixa));
+    const registros = reqProm(t.objectStore('log').index('sessaoId').count(faixa));
+    const ultimo = await reqProm(t.objectStore('log').index('sessaoId').openCursor(faixa, 'prev'));
+    return { itens: await itens, registros: await registros, versao: ultimo ? ultimo.primaryKey : 0, ultimaLeitura: ultimo ? ultimo.value.ts : '' };
+  });
+}
+
+// Número da última leitura da sessão e quantos registros ela tem. Só consulta o índice (não lê
+// os registros), então não pesa mesmo com dezenas de milhares de leituras.
+export async function medirSessao(sessaoId) {
+  const db = await abrirDB();
+  return tx(db, ['log'], 'readonly', async (t) => {
+    const idx = t.objectStore('log').index('sessaoId');
+    const faixa = IDBKeyRange.only(sessaoId);
+    const total = reqProm(idx.count(faixa));
+    const ultimo = await reqProm(idx.openKeyCursor(faixa, 'prev'));
+    return { versao: ultimo ? ultimo.primaryKey : 0, registros: await total };
+  });
+}
+
+// Lê, altera e grava uma configuração na mesma transação (várias abas não se atropelam).
+export async function mudarConfig(chave, padrao, mudar) {
+  const db = await abrirDB();
+  return tx(db, ['config'], 'readwrite', async (t) => {
+    const store = t.objectStore('config');
+    const atual = await reqProm(store.get(chave));
+    const novo = mudar(atual ? atual.value : padrao);
+    store.put({ key: chave, value: novo });
+    return novo;
   });
 }
 
@@ -325,7 +372,7 @@ async function aplicarDelta(t, { sessaoId, chave, ean, sku, descricao, custo, ve
 
 export async function registrarLeitura(sessaoId, ean, meta) {
   const db = await abrirDB();
-  return tx(db, ['produtos', 'correcoes', 'log', 'itens'], 'readwrite', async (t) => {
+  const gravado = await tx(db, ['produtos', 'correcoes', 'log', 'itens'], 'readwrite', async (t) => {
     const eanLimpo = limparCodigo(ean);
     const produto = await resolverEan(t, ean);
     const desconhecido = !produto;
@@ -348,11 +395,13 @@ export async function registrarLeitura(sessaoId, ean, meta) {
       viaVariacao: !!(produto && produto.viaVariacao), codigoRepetido: !!(produto && produto.codigoRepetido),
     };
   });
+  avisar();
+  return gravado;
 }
 
 export async function definirQuantidadeManual(sessaoId, chave, novoValor, modo, meta) {
   const db = await abrirDB();
-  return tx(db, ['log', 'itens'], 'readwrite', async (t) => {
+  const gravado = await tx(db, ['log', 'itens'], 'readwrite', async (t) => {
     const itensStore = t.objectStore('itens');
     const id = idItem(sessaoId, chave);
     const existente = await reqProm(itensStore.get(id));
@@ -370,11 +419,13 @@ export async function definirQuantidadeManual(sessaoId, chave, novoValor, modo, 
     });
     return resultado;
   });
+  avisar();
+  return gravado;
 }
 
 export async function desfazerUltimaLeitura(sessaoId, ultimoLogId, meta) {
   const db = await abrirDB();
-  return tx(db, ['log', 'itens'], 'readwrite', async (t) => {
+  const gravado = await tx(db, ['log', 'itens'], 'readwrite', async (t) => {
     const logStore = t.objectStore('log');
     const original = await reqProm(logStore.get(ultimoLogId));
     if (!original || original.sessaoId !== sessaoId) throw new Error('Leitura original não encontrada para desfazer.');
@@ -389,6 +440,8 @@ export async function desfazerUltimaLeitura(sessaoId, ultimoLogId, meta) {
     });
     return { ...resultado, chaveDesfeita: original.chave, origemOriginal: original.origem };
   });
+  avisar();
+  return gravado;
 }
 
 export async function registrarMarcador(sessaoId, origem, meta) {
@@ -435,11 +488,20 @@ export async function reconstruirPilhaDesfazer(sessaoId) {
 }
 
 // Apaga só UMA sessão específica (e seu log/itens) — usado no Histórico/Auditoria.
-// Não afeta nenhuma outra sessão, nem produtos/correcoes/config. Não desfaz nada que já
-// tenha sido exportado/consolidado em outro dispositivo — é só o registro local.
-export async function excluirSessao(sessaoId) {
+// Não afeta nenhuma outra sessão, nem produtos/correcoes/config. Sem 'manterNoConsolidado', deixa
+// anotado que ela também deve sair do consolidado na nuvem (vale mesmo sem internet na hora).
+async function anotarExclusao(t, sessoes) {
+  const alvo = sessoes.filter((s) => s && s.balancoId && s.balancoId !== 'fora').map((s) => ({ sessaoId: s.id, balancoId: s.balancoId }));
+  if (!alvo.length) return;
+  const store = t.objectStore('config');
+  const atual = await reqProm(store.get('nuvemExcluir'));
+  store.put({ key: 'nuvemExcluir', value: [...(atual ? atual.value : []), ...alvo] });
+}
+
+export async function excluirSessao(sessaoId, { manterNoConsolidado = false } = {}) {
   const db = await abrirDB();
-  return tx(db, ['sessoes', 'log', 'itens'], 'readwrite', async (t) => {
+  const apagados = await tx(db, ['sessoes', 'log', 'itens', 'config'], 'readwrite', async (t) => {
+    if (!manterNoConsolidado) await anotarExclusao(t, [await reqProm(t.objectStore('sessoes').get(sessaoId))]);
     t.objectStore('sessoes').delete(sessaoId);
 
     const logStore = t.objectStore('log');
@@ -454,14 +516,17 @@ export async function excluirSessao(sessaoId) {
 
     return { logApagados: logIds.length, itensApagados: itensIds.length };
   });
+  avisar();
+  return apagados;
 }
 
 // ---------- RESET DE DADOS DO DISPOSITIVO ----------
 // Apaga apenas sessões/log/itens (contagens) DESTE dispositivo (esta base IndexedDB local).
 // NUNCA apaga produtos, correcoes ou config — isso é intencional (ver Área do Gerente).
-export async function resetarDadosDispositivo() {
+export async function resetarDadosDispositivo({ manterNoConsolidado = false } = {}) {
   const db = await abrirDB();
-  return tx(db, ['sessoes', 'log', 'itens', 'config'], 'readwrite', async (t) => {
+  const apagados = await tx(db, ['sessoes', 'log', 'itens', 'config'], 'readwrite', async (t) => {
+    if (!manterNoConsolidado) await anotarExclusao(t, await reqProm(t.objectStore('sessoes').getAll()));
     t.objectStore('config').delete('consolidacaoAtual');
     const totalSessoes = await reqProm(t.objectStore('sessoes').count());
     const totalLog = await reqProm(t.objectStore('log').count());
@@ -470,6 +535,8 @@ export async function resetarDadosDispositivo() {
     await reqProm(t.objectStore('itens').clear());
     return { sessoesApagadas: totalSessoes, leiturasApagadas: totalLog };
   });
+  avisar();
+  return apagados;
 }
 
 export async function exportarBancoCompleto() {

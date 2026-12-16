@@ -3,8 +3,8 @@
 import './swRegistro.js';
 import { obterTodosProdutos } from './db.js';
 import { montarGateSenha } from './authGate.js';
-import { analisar, prioridades, textoResumo, formatarQtd, formatarPct, textoSetores } from './analise.js';
-import { carregarSessoesDoDispositivo, obterConsolidacao, precificar } from './fontes.js';
+import { analisar, prioridades, textoResumo, formatarQtd, formatarPct, textoSetores, avisosContagem } from './analise.js';
+import { carregarSessoesDoDispositivo, carregarConsolidadoAutomatico, obterConsolidacao, precificar } from './fontes.js';
 import { obterStatusBase, htmlStatusBase } from './statusBase.js';
 import { formatarMoeda, formatarDataHora, baixarArquivo, carimboArquivo, escapar as esc } from './util.js';
 import { toast } from './ui.js';
@@ -18,6 +18,8 @@ const selo = (l) => (l.codigoRepetido ? ' <span class="selo-repetido">código re
 let produtos = [];
 let sessoesDispositivo = [];
 let consolidacao = null;
+let automatico = null; // consolidado da nuvem (todos os computadores)
+let liberado = false;
 const desmarcadas = new Set(); // sessões deste computador que o gerente tirou da conta
 let resultado = null;
 let contexto = { sessoes: 0, fonte: '' };
@@ -26,37 +28,63 @@ montarGateSenha({
   onLiberado: async () => {
     $('view-dashboard').classList.remove('hidden');
     await carregar();
-    $('selectFonte').value = consolidacao ? 'consolidado' : 'dispositivo';
+    $('selectFonte').value = automatico ? 'automatico' : consolidacao ? 'consolidado' : 'dispositivo';
     await renderizar();
+    liberado = true;
   },
 });
 
+// Tempo real: chegou contagem nova de qualquer computador, os números se atualizam sozinhos.
+let atualizacao = null;
+function atualizarSozinho() {
+  if (!liberado) return;
+  clearTimeout(atualizacao);
+  atualizacao = setTimeout(async () => {
+    const primeiraVez = !automatico;
+    await carregar();
+    if (primeiraVez && automatico) $('selectFonte').value = 'automatico';
+    await renderizar();
+  }, 700);
+}
+window.addEventListener('bip:consolidado', atualizarSozinho);
+window.addEventListener('bip:mudou', atualizarSozinho);
+
 async function carregar() {
-  [produtos, sessoesDispositivo, consolidacao] = await Promise.all([
-    obterTodosProdutos(), carregarSessoesDoDispositivo(), obterConsolidacao(),
+  [produtos, sessoesDispositivo, consolidacao, automatico] = await Promise.all([
+    obterTodosProdutos(), carregarSessoesDoDispositivo(), obterConsolidacao(), carregarConsolidadoAutomatico(),
   ]);
+  $('selectFonte').querySelector('[value="automatico"]').disabled = !automatico;
 }
 
-function sessoesSelecionadas() {
-  if ($('selectFonte').value === 'consolidado') return consolidacao ? consolidacao.sessoes : [];
-  return sessoesDispositivo.filter((s) => !desmarcadas.has(s.id));
+function sessoesDaFonte() {
+  const fonte = $('selectFonte').value;
+  if (fonte === 'consolidado') return consolidacao ? consolidacao.sessoes : [];
+  if (fonte === 'automatico') return automatico ? automatico.sessoes : [];
+  return sessoesDispositivo;
 }
+const sessoesSelecionadas = () => ($('selectFonte').value === 'consolidado'
+  ? sessoesDaFonte()
+  : sessoesDaFonte().filter((s) => !desmarcadas.has(s.id)));
 
 function renderizarFonte() {
-  const dispositivo = $('selectFonte').value === 'dispositivo';
-  $('listaSessoes').classList.toggle('hidden', !dispositivo);
-  $('infoConsolidado').classList.toggle('hidden', dispositivo);
+  const zip = $('selectFonte').value === 'consolidado';
+  const nuvem = $('selectFonte').value === 'automatico';
+  $('listaSessoes').classList.toggle('hidden', zip);
+  $('infoConsolidado').classList.toggle('hidden', !zip && !nuvem);
 
-  if (!dispositivo) {
+  if (nuvem) {
+    $('infoConsolidado').innerHTML = `<b>${esc(automatico.balanco.nome)}</b> · ${automatico.sessoes.length} sessão(ões) de todos os computadores · última atualização da nuvem: ${formatarDataHora(automatico.atualizadoEm)}.`;
+  }
+  if (zip) {
     $('infoConsolidado').innerHTML = consolidacao
       ? `${consolidacao.sessoes.length} sessão(ões) importadas em ${formatarDataHora(consolidacao.em)}. Para trocar, selecione os arquivos de novo no <a href="consolidador.html">Consolidador</a>.`
       : 'Nada importado ainda. Selecione os arquivos .zip no <a href="consolidador.html">Consolidador</a> e volte aqui.';
     return;
   }
-  $('listaSessoes').innerHTML = sessoesDispositivo.map((s) => `
+  $('listaSessoes').innerHTML = sessoesDaFonte().map((s) => `
     <label class="opcao">
       <input type="checkbox" data-sessao="${esc(s.id)}" ${desmarcadas.has(s.id) ? '' : 'checked'}>
-      <span><span class="pill ${esc(s.status)}">${esc(s.status)}</span> <b>${esc(s.setor)}</b> — ${esc(s.operador)} · ${formatarDataHora(s.inicio)}</span>
+      <span><span class="pill ${esc(s.status)}">${esc(s.status)}</span> <b>${esc(s.setor)}</b> — ${esc(s.operador)} · ${esc(s.dispositivo || '')} · ${formatarDataHora(s.inicio)}</span>
     </label>`).join('') || '<p class="vazio-msg">Nenhuma sessão neste computador. Faça uma contagem ou importe os .zip no Consolidador.</p>';
   $('listaSessoes').querySelectorAll('[data-sessao]').forEach((el) => {
     el.addEventListener('change', () => {
@@ -78,15 +106,18 @@ const blocoNumeros = (pares) =>
 
 async function renderizar() {
   renderizarFonte();
-  const consolidado = $('selectFonte').value === 'consolidado';
+  const fonte = $('selectFonte').value;
   const sessoes = sessoesSelecionadas();
-  contexto = { sessoes: sessoes.length, fonte: consolidado ? 'arquivos .zip importados no Consolidador' : 'sessões deste computador' };
+  const nomes = { automatico: 'consolidado automático de todos os computadores', consolidado: 'arquivos .zip importados no Consolidador', dispositivo: 'sessões deste computador' };
+  contexto = { sessoes: sessoes.length, fonte: nomes[fonte] };
+  const desconhecidos = fonte === 'consolidado' ? (consolidacao ? consolidacao.desconhecidos : []) : sessoes.flatMap((s) => s.desconhecidos || []);
+  const estoqueManual = fonte === 'consolidado' && consolidacao ? consolidacao.estoqueManual : fonte === 'automatico' && automatico ? automatico.estoqueManual : null;
 
   resultado = analisar({
     sessoes: precificar(sessoes, produtos),
     produtos,
-    desconhecidos: consolidado ? (consolidacao ? consolidacao.desconhecidos : []) : sessoes.flatMap((s) => s.desconhecidos),
-    estoqueManual: consolidado && consolidacao ? consolidacao.estoqueManual : null,
+    desconhecidos,
+    estoqueManual,
   });
   const r = resultado;
 
@@ -100,6 +131,9 @@ async function renderizar() {
     ? '<div class="aviso-base erro">BASE NÃO IMPORTADA neste computador.<small>Sem a base não há descrição, grupo, cobertura nem referência do Onepet. Importe em Configurações.</small></div>'
     : htmlStatusBase(status, { somenteProblemas: true });
   if (r.parcial) avisos += '<div class="aviso-base atencao">Valores PARCIAIS: há sessão ainda em andamento na soma.</div>';
+  const estranhos = avisosContagem(sessoes, produtos);
+  if (fonte === 'automatico' && automatico.zipDeOutroBalanco) estranhos.push(`${automatico.zipDeOutroBalanco} arquivo(s) .zip de um balanço anterior ficaram de fora.`);
+  if (estranhos.length) avisos += `<div class="aviso-base atencao">Vale conferir:<small>${estranhos.map(esc).join('<br>')}</small></div>`;
   $('avisos').innerHTML = avisos;
   if (!temAlgo) return;
 

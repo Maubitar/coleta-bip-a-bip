@@ -1,20 +1,21 @@
 // Gerado automaticamente a partir de js/src/config.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "3044bb1";
+  var BUILD = "ead0045";
 
   // js/src/marca.js
-  var img = new Image();
-  img.onload = () => {
-    document.querySelectorAll(".topbar .brand, .so-imprimir").forEach((el) => {
-      const logo = img.cloneNode();
-      logo.className = "logo";
-      el.prepend(logo);
+  function colocar(seletor, arquivo) {
+    document.querySelectorAll(seletor).forEach((el) => {
+      const img = new Image();
+      img.className = "logo";
+      img.alt = "Pet's Go";
+      img.src = arquivo;
+      el.prepend(img);
       el.classList.add("com-logo");
     });
-  };
-  img.alt = "Pet's Go";
-  img.src = "logo-petsgo.png";
+  }
+  colocar(".topbar .brand", "icons/logo-cabecalho.png");
+  colocar(".so-imprimir", "icons/logo-cabecalho.png");
 
   // js/src/swRegistro.js
   var URL_PUBLICADA = "https://maubitar.github.io/coleta-bip-a-bip/";
@@ -722,18 +723,25 @@
   var DIAS_BASE_ANTIGA = 7;
   async function obterStatusBase() {
     const total = await contarProdutos();
-    if (total === 0) return { tipo: "sem-base", produtos: 0, em: null };
+    if (total === 0) return { tipo: "sem-base", produtos: 0, em: null, pareado: !!await getConfig("nuvemAparelho", null) };
     const info = await getConfig("baseImportInfo", null);
     if (!info) {
       const produtos = new Set((await obterTodosProdutos()).map((p) => p.sku)).size;
       return { tipo: "sem-data", produtos, em: null };
     }
+    if (info.origem === "nuvem") return { tipo: "nuvem", produtos: info.totalSkus, em: info.em };
     const dias = (Date.now() - new Date(info.em).getTime()) / 864e5;
     return { tipo: dias > DIAS_BASE_ANTIGA ? "antiga" : "ok", produtos: info.totalSkus, em: info.em, dias: Math.floor(dias) };
   }
   var milhar = (n2) => Number(n2).toLocaleString("pt-BR");
   var dataCurta = (iso) => formatarDataHora(iso).slice(0, 16);
   function htmlStatusBase(status, { somenteProblemas = false } = {}) {
+    if (status.tipo === "sem-base" && status.pareado) {
+      return '<div class="aviso-base atencao">Aguardando a lista de produtos do gestor — por enquanto tudo cai como desconhecido.<small>Ela chega sozinha. Se demorar, confira a internet e peça ao gestor para abrir o Painel ao vivo.</small></div>';
+    }
+    if (status.tipo === "nuvem") {
+      return somenteProblemas ? "" : `<div class="aviso-base ok">Lista de produtos recebida do gestor em ${dataCurta(status.em)} — ${milhar(status.produtos)} produtos.</div>`;
+    }
     if (status.tipo === "sem-base") {
       return '<div class="aviso-base erro">BASE NÃO IMPORTADA — tudo vai cair como desconhecido.<small>Peça ao gerente para importar a base em Configurações.</small></div>';
     }
@@ -865,6 +873,10 @@
     const el = document.getElementById("resumoImportacao");
     el.classList.toggle("hidden", !info || await contarProdutos() === 0);
     if (!info) return;
+    if (info.origem === "nuvem") {
+      el.innerHTML = `<p style="color:var(--text-dim)">Este computador recebe a lista de produtos pronta do gestor (${n(info.totalSkus)} produtos, ${formatarDataHora(info.em)}). <b>Não precisa importar CSV aqui.</b></p>`;
+      return;
+    }
     const linhas = [
       ["Total de SKUs", info.totalSkus],
       ["Com custo", info.comCusto],
@@ -935,6 +947,7 @@
     return abrirModal(`
     <h3>Conferir antes de importar</h3>
     <p>${info.formato === "onepet" ? "Relatório do Onepet" : "Planilha simples"}: <b>${n(info.totalSkus)}</b> produtos e <b>${n(info.totalEans)}</b> códigos de barras. Isso substitui a base atual; as contagens feitas não são apagadas.</p>
+    ${window.BipNuvem && window.BipNuvem.configurada ? '<p class="nota">Depois de importar, os outros computadores recebem sozinhos código, nome, grupo e códigos de barras. Preços e estoque ficam só aqui.</p>' : ""}
     ${avisosImportacao(info)}${conferencia(info)}${tabelaAmostra(info.amostra)}${detalhesImportacao(info)}
     <div class="row" style="margin-top:1em">
       <button data-acao="nao" class="ghost">Cancelar</button>
@@ -972,6 +985,7 @@
     alerta.innerHTML = '<div class="carregando">Gravando a base…</div>';
     await importarProdutos(resultado.produtos);
     await setConfig("baseImportInfo", { ...info, em: (/* @__PURE__ */ new Date()).toISOString() });
+    window.dispatchEvent(new Event("bip:base-importada"));
     alerta.innerHTML = "";
     toast(`${n(info.totalSkus)} produtos importados (${n(info.totalEans)} códigos de barras).`, "");
     await renderizarBase();
@@ -1041,4 +1055,5 @@
     }
   });
   iniciar();
+  window.addEventListener("bip:base", renderizarBase);
 })();

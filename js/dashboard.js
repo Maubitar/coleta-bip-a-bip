@@ -1,20 +1,21 @@
 // Gerado automaticamente a partir de js/src/dashboard.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "3044bb1";
+  var BUILD = "ead0045";
 
   // js/src/marca.js
-  var img = new Image();
-  img.onload = () => {
-    document.querySelectorAll(".topbar .brand, .so-imprimir").forEach((el) => {
-      const logo = img.cloneNode();
-      logo.className = "logo";
-      el.prepend(logo);
+  function colocar(seletor, arquivo) {
+    document.querySelectorAll(seletor).forEach((el) => {
+      const img = new Image();
+      img.className = "logo";
+      img.alt = "Pet's Go";
+      img.src = arquivo;
+      el.prepend(img);
       el.classList.add("com-logo");
     });
-  };
-  img.alt = "Pet's Go";
-  img.src = "logo-petsgo.png";
+  }
+  colocar(".topbar .brand", "icons/logo-cabecalho.png");
+  colocar(".so-imprimir", "icons/logo-cabecalho.png");
 
   // js/src/swRegistro.js
   var URL_PUBLICADA = "https://maubitar.github.io/coleta-bip-a-bip/";
@@ -414,7 +415,8 @@
         linha.qtd += i.qtd;
         linha.custoTotal += custo;
         linha.vendaTotal += venda;
-        linha.setores.set(s.setor, (linha.setores.get(s.setor) || 0) + i.qtd);
+        const origem = s.dispositivo ? `${s.setor} [${s.dispositivo}]` : s.setor;
+        linha.setores.set(origem, (linha.setores.get(origem) || 0) + i.qtd);
         porSku.set(i.sku, linha);
       });
     });
@@ -520,6 +522,29 @@
   function textoSetores(setores) {
     return [...setores.entries()].map(([setor, qtd]) => `${setor} ${formatarQtd(qtd)}`).join(" · ");
   }
+  var QUANTIDADE_ABSURDA = 5e3;
+  function avisosContagem(sessoes, produtos2 = []) {
+    const base = mapaBase(produtos2);
+    const avisos = [];
+    const lista = (itens) => `${itens.slice(0, 8).join(", ")}${itens.length > 8 ? ` e mais ${itens.length - 8}` : ""}`;
+    const totais = /* @__PURE__ */ new Map();
+    const absurdas = [];
+    const vazias = [];
+    sessoes.forEach((s) => {
+      if (!s.itens.length && !(s.desconhecidos || []).length) vazias.push(`${s.setor} (${s.operador})`);
+      s.itens.forEach((i) => {
+        totais.set(i.sku, (totais.get(i.sku) || 0) + i.qtd);
+        if (Math.abs(i.qtd) >= QUANTIDADE_ABSURDA) absurdas.push(`SKU ${i.sku}: ${formatarQtd(i.qtd)} (${s.setor})`);
+      });
+    });
+    const negativos = [...totais].filter(([, q]) => q < 0).map(([sku]) => `SKU ${sku}`);
+    const foraDaBase = base.size ? [...totais.keys()].filter((sku) => !base.has(sku)).map((sku) => `SKU ${sku}`) : [];
+    if (negativos.length) avisos.push(`Quantidade total NEGATIVA: ${lista(negativos)}.`);
+    if (absurdas.length) avisos.push(`Quantidade muito alta, confira: ${lista(absurdas)}.`);
+    if (foraDaBase.length) avisos.push(`Contado mas fora da base deste computador: ${lista(foraDaBase)}.`);
+    if (vazias.length) avisos.push(`Sessão sem nenhuma leitura: ${lista(vazias)}.`);
+    return avisos;
+  }
   function prioridades(resultado2, { incluirNaoContados = false } = {}) {
     return incluirNaoContados ? resultado2.comparacao : resultado2.comparacao.filter((l) => l.contado);
   }
@@ -597,6 +622,7 @@
         fim: s.fim,
         status: s.status,
         dispositivo: s.maquina,
+        balancoId: s.balancoId,
         itens: itens.filter((i) => !desconhecido(i)).map((i) => ({
           sku: i.sku,
           descricao: i.descricao,
@@ -606,10 +632,44 @@
       };
     }));
   }
+  async function carregarConsolidadoAutomatico() {
+    const nuvem = await getConfig("nuvemConsolidado", null);
+    if (!nuvem || !nuvem.balanco) return null;
+    const { balanco } = nuvem;
+    const porId = /* @__PURE__ */ new Map();
+    let zipDeOutroBalanco = 0;
+    const zip = await obterConsolidacao();
+    for (const s of zip ? zip.sessoes : []) {
+      const id = s.sessao_id || s.id;
+      if (s.inicio && s.inicio < balanco.iniciadoEm) {
+        zipDeOutroBalanco++;
+        continue;
+      }
+      porId.set(id, { ...s, id, desconhecidos: s.desconhecidos || [], fonte: "zip" });
+    }
+    for (const s of nuvem.sessoes) {
+      const doZip = porId.get(s.id);
+      if (doZip && s.status !== "finalizada") continue;
+      porId.set(s.id, { ...s, fonte: "nuvem" });
+    }
+    for (const s of await carregarSessoesDoDispositivo()) {
+      if (s.balancoId === balanco.balancoId || !s.balancoId && s.inicio >= balanco.iniciadoEm) porId.set(s.id, { ...s, fonte: "local" });
+      else porId.delete(s.id);
+    }
+    for (const x of await getConfig("nuvemExcluir", [])) porId.delete(x.sessaoId);
+    return {
+      balanco,
+      atualizadoEm: nuvem.atualizadoEm,
+      dispositivos: nuvem.dispositivos,
+      sessoes: [...porId.values()].sort((a, b) => a.inicio < b.inicio ? 1 : -1),
+      estoqueManual: zip ? zip.estoqueManual : null,
+      zipDeOutroBalanco
+    };
+  }
   async function obterConsolidacao() {
     const c = await getConfig(CHAVE_CONSOLIDACAO, null);
     if (!c) return null;
-    const sessoes = c.sessoes.map((s) => ({ ...s, itens: s.itens.map((i) => ({ sku: i.sku, qtd: i.qtd })) }));
+    const sessoes = c.sessoes.map((s) => ({ ...s, desconhecidos: s.desconhecidos || [], itens: s.itens.map((i) => ({ sku: i.sku, qtd: i.qtd })) }));
     return { ...c, sessoes, estoqueManual: c.estoqueManual ? new Map(c.estoqueManual) : null };
   }
 
@@ -617,18 +677,25 @@
   var DIAS_BASE_ANTIGA = 7;
   async function obterStatusBase() {
     const total = await contarProdutos();
-    if (total === 0) return { tipo: "sem-base", produtos: 0, em: null };
+    if (total === 0) return { tipo: "sem-base", produtos: 0, em: null, pareado: !!await getConfig("nuvemAparelho", null) };
     const info = await getConfig("baseImportInfo", null);
     if (!info) {
       const produtos2 = new Set((await obterTodosProdutos()).map((p) => p.sku)).size;
       return { tipo: "sem-data", produtos: produtos2, em: null };
     }
+    if (info.origem === "nuvem") return { tipo: "nuvem", produtos: info.totalSkus, em: info.em };
     const dias = (Date.now() - new Date(info.em).getTime()) / 864e5;
     return { tipo: dias > DIAS_BASE_ANTIGA ? "antiga" : "ok", produtos: info.totalSkus, em: info.em, dias: Math.floor(dias) };
   }
   var milhar = (n) => Number(n).toLocaleString("pt-BR");
   var dataCurta = (iso) => formatarDataHora(iso).slice(0, 16);
   function htmlStatusBase(status, { somenteProblemas = false } = {}) {
+    if (status.tipo === "sem-base" && status.pareado) {
+      return '<div class="aviso-base atencao">Aguardando a lista de produtos do gestor — por enquanto tudo cai como desconhecido.<small>Ela chega sozinha. Se demorar, confira a internet e peça ao gestor para abrir o Painel ao vivo.</small></div>';
+    }
+    if (status.tipo === "nuvem") {
+      return somenteProblemas ? "" : `<div class="aviso-base ok">Lista de produtos recebida do gestor em ${dataCurta(status.em)} — ${milhar(status.produtos)} produtos.</div>`;
+    }
     if (status.tipo === "sem-base") {
       return '<div class="aviso-base erro">BASE NÃO IMPORTADA — tudo vai cair como desconhecido.<small>Peça ao gerente para importar a base em Configurações.</small></div>';
     }
@@ -664,6 +731,8 @@
   var produtos = [];
   var sessoesDispositivo = [];
   var consolidacao = null;
+  var automatico = null;
+  var liberado = false;
   var desmarcadas = /* @__PURE__ */ new Set();
   var resultado = null;
   var contexto = { sessoes: 0, fonte: "" };
@@ -671,33 +740,56 @@
     onLiberado: async () => {
       $("view-dashboard").classList.remove("hidden");
       await carregar();
-      $("selectFonte").value = consolidacao ? "consolidado" : "dispositivo";
+      $("selectFonte").value = automatico ? "automatico" : consolidacao ? "consolidado" : "dispositivo";
       await renderizar();
+      liberado = true;
     }
   });
+  var atualizacao = null;
+  function atualizarSozinho() {
+    if (!liberado) return;
+    clearTimeout(atualizacao);
+    atualizacao = setTimeout(async () => {
+      const primeiraVez = !automatico;
+      await carregar();
+      if (primeiraVez && automatico) $("selectFonte").value = "automatico";
+      await renderizar();
+    }, 700);
+  }
+  window.addEventListener("bip:consolidado", atualizarSozinho);
+  window.addEventListener("bip:mudou", atualizarSozinho);
   async function carregar() {
-    [produtos, sessoesDispositivo, consolidacao] = await Promise.all([
+    [produtos, sessoesDispositivo, consolidacao, automatico] = await Promise.all([
       obterTodosProdutos(),
       carregarSessoesDoDispositivo(),
-      obterConsolidacao()
+      obterConsolidacao(),
+      carregarConsolidadoAutomatico()
     ]);
+    $("selectFonte").querySelector('[value="automatico"]').disabled = !automatico;
   }
-  function sessoesSelecionadas() {
-    if ($("selectFonte").value === "consolidado") return consolidacao ? consolidacao.sessoes : [];
-    return sessoesDispositivo.filter((s) => !desmarcadas.has(s.id));
+  function sessoesDaFonte() {
+    const fonte = $("selectFonte").value;
+    if (fonte === "consolidado") return consolidacao ? consolidacao.sessoes : [];
+    if (fonte === "automatico") return automatico ? automatico.sessoes : [];
+    return sessoesDispositivo;
   }
+  var sessoesSelecionadas = () => $("selectFonte").value === "consolidado" ? sessoesDaFonte() : sessoesDaFonte().filter((s) => !desmarcadas.has(s.id));
   function renderizarFonte() {
-    const dispositivo = $("selectFonte").value === "dispositivo";
-    $("listaSessoes").classList.toggle("hidden", !dispositivo);
-    $("infoConsolidado").classList.toggle("hidden", dispositivo);
-    if (!dispositivo) {
+    const zip = $("selectFonte").value === "consolidado";
+    const nuvem = $("selectFonte").value === "automatico";
+    $("listaSessoes").classList.toggle("hidden", zip);
+    $("infoConsolidado").classList.toggle("hidden", !zip && !nuvem);
+    if (nuvem) {
+      $("infoConsolidado").innerHTML = `<b>${escapar(automatico.balanco.nome)}</b> · ${automatico.sessoes.length} sessão(ões) de todos os computadores · última atualização da nuvem: ${formatarDataHora(automatico.atualizadoEm)}.`;
+    }
+    if (zip) {
       $("infoConsolidado").innerHTML = consolidacao ? `${consolidacao.sessoes.length} sessão(ões) importadas em ${formatarDataHora(consolidacao.em)}. Para trocar, selecione os arquivos de novo no <a href="consolidador.html">Consolidador</a>.` : 'Nada importado ainda. Selecione os arquivos .zip no <a href="consolidador.html">Consolidador</a> e volte aqui.';
       return;
     }
-    $("listaSessoes").innerHTML = sessoesDispositivo.map((s) => `
+    $("listaSessoes").innerHTML = sessoesDaFonte().map((s) => `
     <label class="opcao">
       <input type="checkbox" data-sessao="${escapar(s.id)}" ${desmarcadas.has(s.id) ? "" : "checked"}>
-      <span><span class="pill ${escapar(s.status)}">${escapar(s.status)}</span> <b>${escapar(s.setor)}</b> — ${escapar(s.operador)} · ${formatarDataHora(s.inicio)}</span>
+      <span><span class="pill ${escapar(s.status)}">${escapar(s.status)}</span> <b>${escapar(s.setor)}</b> — ${escapar(s.operador)} · ${escapar(s.dispositivo || "")} · ${formatarDataHora(s.inicio)}</span>
     </label>`).join("") || '<p class="vazio-msg">Nenhuma sessão neste computador. Faça uma contagem ou importe os .zip no Consolidador.</p>';
     $("listaSessoes").querySelectorAll("[data-sessao]").forEach((el) => {
       el.addEventListener("change", () => {
@@ -714,14 +806,17 @@
   var blocoNumeros = (pares) => `<div class="numeros">${pares.map(([rotulo, valor]) => `<div><div class="rotulo">${rotulo}</div><div class="valor">${valor}</div></div>`).join("")}</div>`;
   async function renderizar() {
     renderizarFonte();
-    const consolidado = $("selectFonte").value === "consolidado";
+    const fonte = $("selectFonte").value;
     const sessoes = sessoesSelecionadas();
-    contexto = { sessoes: sessoes.length, fonte: consolidado ? "arquivos .zip importados no Consolidador" : "sessões deste computador" };
+    const nomes = { automatico: "consolidado automático de todos os computadores", consolidado: "arquivos .zip importados no Consolidador", dispositivo: "sessões deste computador" };
+    contexto = { sessoes: sessoes.length, fonte: nomes[fonte] };
+    const desconhecidos = fonte === "consolidado" ? consolidacao ? consolidacao.desconhecidos : [] : sessoes.flatMap((s) => s.desconhecidos || []);
+    const estoqueManual = fonte === "consolidado" && consolidacao ? consolidacao.estoqueManual : fonte === "automatico" && automatico ? automatico.estoqueManual : null;
     resultado = analisar({
       sessoes: precificar(sessoes, produtos),
       produtos,
-      desconhecidos: consolidado ? consolidacao ? consolidacao.desconhecidos : [] : sessoes.flatMap((s) => s.desconhecidos),
-      estoqueManual: consolidado && consolidacao ? consolidacao.estoqueManual : null
+      desconhecidos,
+      estoqueManual
     });
     const r = resultado;
     const temAlgo = r.totais.skus > 0 || r.desconhecidos.distintos > 0;
@@ -731,6 +826,9 @@
     const status = await obterStatusBase();
     let avisos = status.tipo === "sem-base" ? '<div class="aviso-base erro">BASE NÃO IMPORTADA neste computador.<small>Sem a base não há descrição, grupo, cobertura nem referência do Onepet. Importe em Configurações.</small></div>' : htmlStatusBase(status, { somenteProblemas: true });
     if (r.parcial) avisos += '<div class="aviso-base atencao">Valores PARCIAIS: há sessão ainda em andamento na soma.</div>';
+    const estranhos = avisosContagem(sessoes, produtos);
+    if (fonte === "automatico" && automatico.zipDeOutroBalanco) estranhos.push(`${automatico.zipDeOutroBalanco} arquivo(s) .zip de um balanço anterior ficaram de fora.`);
+    if (estranhos.length) avisos += `<div class="aviso-base atencao">Vale conferir:<small>${estranhos.map(escapar).join("<br>")}</small></div>`;
     $("avisos").innerHTML = avisos;
     if (!temAlgo) return;
     $("seloParcial").classList.toggle("hidden", !r.parcial);

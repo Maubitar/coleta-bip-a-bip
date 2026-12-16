@@ -6,7 +6,8 @@
 <title>Consolidador — Bip-a-Bip</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#1e3f90">
-<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="icon" href="icons/favicon-32.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -34,11 +35,13 @@
 
 <div class="container hidden" id="view-consolidador">
   <div class="row" style="margin-bottom:1em">
+    <a href="painel.html" class="btn primary" style="font-size:1.15rem"><i class="ic ic-atualizar" aria-hidden="true"></i>Painel ao vivo</a>
     <a href="dashboard.html" class="btn primary" style="font-size:1.15rem"><i class="ic ic-dinheiro" aria-hidden="true"></i>Dashboard do Estoque</a>
     <a href="corrigir.html" class="btn" ><i class="ic ic-ferramenta" aria-hidden="true"></i>Corrigir Código (EAN divergente)</a>
   </div>
   <div class="card">
-    <h2>1. Selecione os arquivos das sessões finalizadas</h2>
+    <div id="avisoAutomatico" class="aviso-base ok hidden" style="margin-bottom:0.8em"></div>
+    <h2>Plano B (sem internet): selecionar arquivos .zip</h2>
     <p style="color:var(--text-dim)">Selecione os arquivos <code>.zip</code> exportados de cada sessão (um por sessão finalizada). Também aceita <code>*_sessao.csv</code> / <code>*_desconhecidos.csv</code> soltos, caso já tenham sido extraídos. Pode selecionar vários de uma vez.</p>
     <input type="file" id="inputArquivos" multiple accept=".csv,.zip">
     <div id="resumoArquivos" style="margin-top:0.8em;color:var(--text-dim)"></div>
@@ -135,6 +138,8 @@
 </div>
 
 <div id="toastContainer"></div>
+<script src="nuvem-config.js"></script>
+<script src="js/nuvem.js"></script>
 <script src="js/consolidador.js"></script>
 </body>
 </html>

@@ -109,7 +109,9 @@ document.getElementById('btnExcluirEsta').addEventListener('click', async () => 
 const PALAVRA_CONFIRMACAO = 'APAGAR';
 
 async function confirmarExclusaoSessao(sessao) {
-  const avisoConsolidacao = '<p style="color:var(--danger)">O que já foi exportado (.zip) ou consolidado <b>não é desfeito</b> — isso só remove o registro local deste dispositivo.</p>';
+  const avisoConsolidacao = '<p style="color:var(--danger)">Arquivos .zip já exportados <b>não são desfeitos</b>.</p>' +
+    '<label class="opcao"><input type="checkbox" id="checkTirarNuvem" checked> Tirar também esta contagem do consolidado automático</label>';
+  let tirarDaNuvem = true;
 
   const confirmado = await abrirModal(`
     <h3 style="color:var(--danger)"><i class="ic ic-lixeira" aria-hidden="true"></i>Excluir esta sessão</h3>
@@ -135,12 +137,16 @@ async function confirmarExclusaoSessao(sessao) {
         btnConfirmar.disabled = inputConfirmar.value.trim() !== PALAVRA_CONFIRMACAO;
       });
       overlay.querySelector('[data-acao="nao"]').addEventListener('click', () => fechar(false));
-      btnConfirmar.addEventListener('click', () => { if (!btnConfirmar.disabled) fechar(true); });
+      btnConfirmar.addEventListener('click', () => {
+        if (btnConfirmar.disabled) return;
+        tirarDaNuvem = overlay.querySelector('#checkTirarNuvem').checked;
+        fechar(true);
+      });
       inputConfirmar.focus();
     }
   });
 
-  return confirmado;
+  return confirmado ? { tirarDaNuvem } : null;
 }
 
 async function excluirSessaoDaLista(sessaoId) {
@@ -150,7 +156,7 @@ async function excluirSessaoDaLista(sessaoId) {
   const ok = await confirmarExclusaoSessao(sessao);
   if (!ok) return false;
 
-  await excluirSessao(sessaoId);
+  await excluirSessao(sessaoId, { manterNoConsolidado: !ok.tirarDaNuvem });
   toast('Sessão excluída.', '');
   await carregar();
   return true;

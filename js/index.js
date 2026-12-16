@@ -116,23 +116,33 @@
     }
     return gerado;
   }
+  function escapar(texto) {
+    return String(texto ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
 
   // js/src/statusBase.js
   var DIAS_BASE_ANTIGA = 7;
   async function obterStatusBase() {
     const total = await contarProdutos();
-    if (total === 0) return { tipo: "sem-base", produtos: 0, em: null };
+    if (total === 0) return { tipo: "sem-base", produtos: 0, em: null, pareado: !!await getConfig("nuvemAparelho", null) };
     const info = await getConfig("baseImportInfo", null);
     if (!info) {
       const produtos = new Set((await obterTodosProdutos()).map((p) => p.sku)).size;
       return { tipo: "sem-data", produtos, em: null };
     }
+    if (info.origem === "nuvem") return { tipo: "nuvem", produtos: info.totalSkus, em: info.em };
     const dias = (Date.now() - new Date(info.em).getTime()) / 864e5;
     return { tipo: dias > DIAS_BASE_ANTIGA ? "antiga" : "ok", produtos: info.totalSkus, em: info.em, dias: Math.floor(dias) };
   }
   var milhar = (n) => Number(n).toLocaleString("pt-BR");
   var dataCurta = (iso) => formatarDataHora(iso).slice(0, 16);
   function htmlStatusBase(status, { somenteProblemas = false } = {}) {
+    if (status.tipo === "sem-base" && status.pareado) {
+      return '<div class="aviso-base atencao">Aguardando a lista de produtos do gestor — por enquanto tudo cai como desconhecido.<small>Ela chega sozinha. Se demorar, confira a internet e peça ao gestor para abrir o Painel ao vivo.</small></div>';
+    }
+    if (status.tipo === "nuvem") {
+      return somenteProblemas ? "" : `<div class="aviso-base ok">Lista de produtos recebida do gestor em ${dataCurta(status.em)} — ${milhar(status.produtos)} produtos.</div>`;
+    }
     if (status.tipo === "sem-base") {
       return '<div class="aviso-base erro">BASE NÃO IMPORTADA — tudo vai cair como desconhecido.<small>Peça ao gerente para importar a base em Configurações.</small></div>';
     }
@@ -153,21 +163,22 @@
   }
 
   // js/src/versao.js
-  var VERSAO = "2.1.0";
-  var BUILD = "3044bb1";
+  var VERSAO = "3.0.0";
+  var BUILD = "ead0045";
 
   // js/src/marca.js
-  var img = new Image();
-  img.onload = () => {
-    document.querySelectorAll(".topbar .brand, .so-imprimir").forEach((el) => {
-      const logo = img.cloneNode();
-      logo.className = "logo";
-      el.prepend(logo);
+  function colocar(seletor, arquivo) {
+    document.querySelectorAll(seletor).forEach((el) => {
+      const img = new Image();
+      img.className = "logo";
+      img.alt = "Pet's Go";
+      img.src = arquivo;
+      el.prepend(img);
       el.classList.add("com-logo");
     });
-  };
-  img.alt = "Pet's Go";
-  img.src = "logo-petsgo.png";
+  }
+  colocar(".topbar .brand", "icons/logo-cabecalho.png");
+  colocar(".so-imprimir", "icons/logo-cabecalho.png");
 
   // js/src/swRegistro.js
   var URL_PUBLICADA = "https://maubitar.github.io/coleta-bip-a-bip/";
@@ -259,10 +270,145 @@
     });
   });
 
+  // js/src/ui.js
+  function toast(mensagem, tipo = "") {
+    const container = document.getElementById("toastContainer") || document.body;
+    const el = document.createElement("div");
+    el.className = "toast" + (tipo ? " " + tipo : "");
+    el.textContent = mensagem;
+    container.appendChild(el);
+    requestAnimationFrame(() => el.classList.add("show"));
+    setTimeout(() => {
+      el.classList.remove("show");
+      setTimeout(() => el.remove(), 250);
+    }, 2600);
+  }
+  function abrirModal(htmlConteudo, { onAbrir } = {}) {
+    return new Promise((resolve) => {
+      const overlay = document.createElement("div");
+      overlay.className = "modal-overlay";
+      overlay.innerHTML = `<div class="modal-box">${htmlConteudo}</div>`;
+      document.body.appendChild(overlay);
+      function fechar(valor) {
+        overlay.remove();
+        document.removeEventListener("keydown", onEsc, true);
+        resolve(valor);
+      }
+      function onEsc(ev) {
+        if (ev.key === "Escape") {
+          ev.preventDefault();
+          fechar(null);
+        }
+      }
+      document.addEventListener("keydown", onEsc, true);
+      overlay.addEventListener("click", (ev) => {
+        if (ev.target === overlay) fechar(null);
+      });
+      if (onAbrir) onAbrir(overlay, fechar);
+    });
+  }
+
+  // js/src/parearTela.js
+  function perguntarSessoesAntigas(sessoes) {
+    return abrirModal(`
+    <h3>Este computador já tem contagens</h3>
+    <p>Marque as que são <b>deste balanço</b>. As desmarcadas ficam guardadas aqui, mas não entram na soma.</p>
+    ${sessoes.map((s) => `<label class="opcao"><input type="checkbox" data-id="${escapar(s.id)}" checked>
+      <span><b>${escapar(s.setor)}</b> — ${escapar(s.operador)} · ${formatarDataHora(s.inicio)} · ${escapar(s.status)}</span></label>`).join("")}
+    <div class="row" style="margin-top:1em">
+      <button data-acao="nao" class="ghost">Cancelar</button>
+      <button data-acao="sim" class="primary">Continuar</button>
+    </div>
+  `, {
+      onAbrir(overlay, fechar) {
+        overlay.querySelector('[data-acao="sim"]').addEventListener("click", () => fechar([...overlay.querySelectorAll("[data-id]")].filter((c) => !c.checked).map((c) => c.dataset.id)));
+        overlay.querySelector('[data-acao="nao"]').addEventListener("click", () => fechar(null));
+      }
+    });
+  }
+  function perguntarBase() {
+    return abrirModal(`
+    <h3>Este computador tem a base com preços</h3>
+    <p>Computador de loja recebe a lista <b>sem preços</b> do gestor. Só o computador do gestor deve guardar custo e venda.</p>
+    <div class="row" style="margin-top:1em">
+      <button data-acao="loja" class="primary">É computador da loja (tirar os preços daqui)</button>
+      <button data-acao="gestor" class="ghost">É o computador do gestor (manter)</button>
+    </div>
+  `, {
+      onAbrir(overlay, fechar) {
+        overlay.querySelector('[data-acao="loja"]').addEventListener("click", () => fechar("loja"));
+        overlay.querySelector('[data-acao="gestor"]').addEventListener("click", () => fechar("gestor"));
+      }
+    });
+  }
+  async function ligarComputador(codigo, { ehGestor = false } = {}) {
+    const nuvem2 = window.BipNuvem;
+    const antigas = await nuvem2.sessoesSemBalanco();
+    let deixarDeFora = [];
+    if (antigas.length) {
+      deixarDeFora = await perguntarSessoesAntigas(antigas);
+      if (!deixarDeFora) return false;
+    }
+    let manterBase = ehGestor;
+    if (!ehGestor && (await obterTodosProdutos()).some((p) => p.custo > 0)) {
+      const escolha = await perguntarBase();
+      if (!escolha) return false;
+      manterBase = escolha === "gestor";
+    }
+    try {
+      await nuvem2.parear(codigo, { deixarDeFora, manterBase });
+      toast("Computador ligado ao balanço.", "");
+      return true;
+    } catch (e) {
+      toast(e.message, "erro");
+      return false;
+    }
+  }
+
   // js/src/index.js
   var maquina = nomeDispositivoPadrao();
   document.getElementById("infoDispositivo").textContent = `Dispositivo: ${maquina}`;
   document.getElementById("infoVersao").textContent = textoVersao();
+  var nuvem = window.BipNuvem;
+  var codigoDoLink = new URLSearchParams(location.hash.slice(1)).get("parear");
+  if (codigoDoLink) history.replaceState(null, "", location.pathname + location.search);
+  function desenharNuvem() {
+    const cartao = document.getElementById("cardNuvem");
+    if (!nuvem || !nuvem.configurada) {
+      cartao.classList.add("hidden");
+      return;
+    }
+    cartao.classList.remove("hidden");
+    const { aparelho, balanco, erro } = nuvem.situacao;
+    document.getElementById("nuvemLigado").classList.toggle("hidden", !aparelho);
+    document.getElementById("nuvemDesligado").classList.toggle("hidden", !!aparelho);
+    if (aparelho) {
+      document.getElementById("nuvemTexto").innerHTML = `<i class="ic ic-ok" aria-hidden="true"></i> Computador ligado${balanco ? ` ao <b>${escapar(balanco.nome)}</b>` : ""}. As contagens vão sozinhas para o gestor.`;
+    } else {
+      document.getElementById("nuvemErro").textContent = erro || "";
+    }
+  }
+  document.getElementById("btnParear").addEventListener("click", async (ev) => {
+    ev.target.disabled = true;
+    await ligarComputador(document.getElementById("inputCodigo").value);
+    ev.target.disabled = false;
+    desenharNuvem();
+  });
+  document.getElementById("inputCodigo").addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") document.getElementById("btnParear").click();
+  });
+  window.addEventListener("bip:nuvem", desenharNuvem);
+  window.addEventListener("bip:base", () => renderizarStatusBase([document.getElementById("statusBase")]));
+  if (nuvem) {
+    nuvem.pronto.then(async () => {
+      desenharNuvem();
+      if (codigoDoLink && !nuvem.situacao.aparelho) {
+        document.getElementById("inputCodigo").value = codigoDoLink;
+        await ligarComputador(codigoDoLink);
+        desenharNuvem();
+      }
+    });
+  }
   (async () => {
     const ultimoBackup = await getConfig("ultimoBackupEm", null);
     const umDiaMs = 24 * 60 * 60 * 1e3;

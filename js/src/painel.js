@@ -1,0 +1,180 @@
+// Painel ao vivo do gestor: quem está contando, onde, e a soma automática. Só quantidades — os
+// valores em R$ ficam no Dashboard, calculados neste computador com a base local.
+import './swRegistro.js';
+import qrcode from 'qrcode-generator';
+import { montarGateSenha } from './authGate.js';
+import { obterTodosProdutos, getConfig } from './db.js';
+import { carregarConsolidadoAutomatico } from './fontes.js';
+import { mapaBase, avisosContagem, formatarQtd, textoSetores } from './analise.js';
+import { chaveTexto } from './leitura.js';
+import { formatarDataHora, escapar as esc } from './util.js';
+import { toast, confirmar } from './ui.js';
+import { ligarComputador } from './parearTela.js';
+import { URL_PUBLICADA } from './swRegistro.js';
+
+const SEM_CONTATO_MS = 150000; // a presença é renovada a cada minuto
+const PARADO_MS = 5 * 60000;
+const MAX_LINHAS = 300;
+
+const $ = (id) => document.getElementById(id);
+const nuvem = window.BipNuvem;
+let liberado = false;
+let base = new Map();
+let produtos = [];
+let dados = null;
+let codigoDesenhado = '';
+
+async function carregarBase() {
+  produtos = await obterTodosProdutos();
+  base = mapaBase(produtos);
+}
+
+montarGateSenha({
+  onLiberado: async () => {
+    $('view-painel').classList.remove('hidden');
+    liberado = true;
+    await carregarBase();
+    if (nuvem) await nuvem.pronto;
+    await atualizar();
+  },
+});
+
+const haQuanto = (ms) => {
+  const min = Math.round(ms / 60000);
+  if (min < 1) return 'menos de 1 min';
+  return min < 90 ? `${min} min` : `${Math.round(min / 60)} h`;
+};
+const unidades = (s) => s.itens.reduce((a, i) => a + i.qtd, 0) + (s.desconhecidos || []).reduce((a, d) => a + d.qtd, 0);
+const hora = (iso) => (iso ? formatarDataHora(iso).slice(0, 16) : '—');
+
+async function atualizar() {
+  if (!liberado) return;
+  const configurada = !!(nuvem && nuvem.configurada);
+  const logado = configurada && nuvem.gestor.ativo;
+  $('semNuvem').classList.toggle('hidden', configurada);
+  $('cardConta').classList.toggle('hidden', !configurada || logado);
+  $('painel').classList.toggle('hidden', !logado);
+  if (!logado) {
+    if (configurada && nuvem.gestor.erro) $('contaErro').textContent = nuvem.gestor.erro;
+    return;
+  }
+  dados = await carregarConsolidadoAutomatico();
+  const g = nuvem.gestor;
+  $('infoConta').textContent = `Conta: ${g.email}`;
+  desenharCodigo(g.codigo);
+  $('ligarEste').classList.toggle('hidden', !!nuvem.situacao.aparelho);
+  await desenharBase();
+  if (!dados) return;
+
+  $('nomeBalanco').textContent = dados.balanco.nome;
+  $('infoBalanco').textContent = `Aberto em ${hora(dados.balanco.iniciadoEm)} · última atualização: ${dados.atualizadoEm ? formatarDataHora(dados.atualizadoEm) : 'aguardando'}`;
+
+  const agora = Date.now();
+  const sessoes = dados.sessoes;
+  const porSku = new Map();
+  sessoes.forEach((s) => s.itens.forEach((i) => {
+    const linha = porSku.get(i.sku) || { sku: i.sku, total: 0, origem: new Map() };
+    linha.total += i.qtd;
+    const origem = `${s.setor} [${s.dispositivo}]`;
+    linha.origem.set(origem, (linha.origem.get(origem) || 0) + i.qtd);
+    porSku.set(i.sku, linha);
+  }));
+  $('kUnidades').textContent = formatarQtd(sessoes.reduce((a, s) => a + unidades(s), 0));
+  $('kSkus').textContent = formatarQtd([...porSku.values()].filter((l) => l.total !== 0).length);
+
+  // computadores
+  const comContato = dados.dispositivos.filter((d) => agora - d.vistoEm < SEM_CONTATO_MS);
+  $('kOnline').textContent = `${comContato.length} de ${dados.dispositivos.length}`;
+  const avisos = [];
+  $('tAparelhos').innerHTML = dados.dispositivos.slice().sort((a, b) => a.nome.localeCompare(b.nome)).map((d) => {
+    const minhas = sessoes.filter((s) => (s.uid ? s.uid === d.uid : s.dispositivo === d.nome));
+    const skus = new Set(minhas.flatMap((s) => s.itens.map((i) => i.sku)));
+    const ultima = minhas.map((s) => s.ultimaLeitura || '').sort().pop() || '';
+    const aberta = minhas.some((s) => s.status !== 'finalizada');
+    const online = agora - d.vistoEm < SEM_CONTATO_MS;
+    let situacao = 'Ligado, sem contagem aberta';
+    let classe = '';
+    if (!online) { situacao = `Sem contato há ${haQuanto(agora - d.vistoEm)}`; classe = aberta ? 'alerta' : ''; }
+    else if (aberta && ultima && agora - new Date(ultima).getTime() > PARADO_MS) { situacao = `Parado há ${haQuanto(agora - new Date(ultima).getTime())}`; classe = 'atencao'; }
+    else if (aberta) { situacao = 'Contando'; classe = 'ok'; }
+    if (!online && aberta) avisos.push(`${d.nome} está sem contato com contagem aberta: pode haver leituras que ainda não chegaram.`);
+    return `<tr><td><b>${esc(d.nome)}</b></td><td>${esc(d.setor || '—')}</td><td>${esc(d.operador || '—')}</td><td>${skus.size}</td><td>${formatarQtd(minhas.reduce((a, s) => a + unidades(s), 0))}</td><td>${hora(ultima)}</td><td><span class="situacao ${classe}">${situacao}</span></td><td><button class="ghost" data-remover="${esc(d.uid)}" data-nome="${esc(d.nome)}">Remover</button></td></tr>`;
+  }).join('') || '<tr><td colspan="8">Nenhum computador ligado ainda. Use o código abaixo.</td></tr>';
+  document.querySelectorAll('[data-remover]').forEach((b) => b.addEventListener('click', async () => {
+    if (!(await confirmar(`Remover ${b.dataset.nome}? Ele para de enviar até ser ligado de novo. O que já chegou continua na soma.`))) return;
+    await nuvem.removerAparelho(b.dataset.remover).catch(() => toast('Não foi possível remover agora.', 'erro'));
+  }));
+
+  $('tSessoes').innerHTML = sessoes.map((s) => `<tr><td>${esc(s.setor)}</td><td>${esc(s.operador)}</td><td>${esc(s.dispositivo)}</td><td>${esc(s.status)}${s.fonte === 'zip' ? ' (.zip)' : ''}</td><td>${s.itens.length}</td><td>${formatarQtd(unidades(s))}</td><td>${hora(s.ultimaLeitura || s.fim)}</td></tr>`).join('') || '<tr><td colspan="7">Nenhuma sessão neste balanço ainda.</td></tr>';
+
+  const termo = chaveTexto($('buscaConsolidado').value);
+  const linhas = [...porSku.values()]
+    .map((l) => ({ ...l, nome: (base.get(l.sku) || {}).descricao || '' }))
+    .filter((l) => !termo || chaveTexto(l.sku).includes(termo) || chaveTexto(l.nome).includes(termo))
+    .sort((a, b) => a.sku.localeCompare(b.sku, 'pt-BR', { numeric: true }));
+  $('tConsolidado').innerHTML = linhas.slice(0, MAX_LINHAS).map((l) => `<tr><td>${esc(l.sku)}</td><td>${esc(l.nome)}</td><td><b>${formatarQtd(l.total)}</b></td><td>${esc(textoSetores(l.origem))}</td></tr>`).join('') || '<tr><td colspan="4">Nada contado ainda.</td></tr>';
+  $('notaConsolidado').textContent = linhas.length > MAX_LINHAS ? `Mostrando ${MAX_LINHAS} de ${linhas.length}. Use a busca; a lista completa sai no Dashboard.` : '';
+
+  avisos.push(...avisosContagem(sessoes, produtos));
+  if (!base.size) avisos.unshift('Este computador não tem a base do Onepet: importe em Configurações para a lista ser enviada aos outros e para ver valores.');
+  if (nuvem.gestor.erro) avisos.unshift(nuvem.gestor.erro);
+  $('avisosPainel').innerHTML = avisos.length ? `<div class="aviso-base atencao">Vale conferir:<small>${avisos.map(esc).join('<br>')}</small></div>` : '';
+}
+
+function desenharCodigo(codigo) {
+  if (!codigo || codigo === codigoDesenhado) return;
+  codigoDesenhado = codigo;
+  $('codigoPareamento').textContent = `${codigo.slice(0, 4)}-${codigo.slice(4)}`;
+  const endereco = location.protocol === 'file:' ? URL_PUBLICADA : new URL('./', location.href).href;
+  const qr = qrcode(0, 'M');
+  qr.addData(`${endereco}index.html#parear=${codigo}`);
+  qr.make();
+  $('qrPareamento').innerHTML = qr.createSvgTag({ cellSize: 5, margin: 8, scalable: true });
+}
+
+async function desenharBase() {
+  const p = nuvem.gestor.publicacao;
+  const info = await getConfig('baseImportInfo', null);
+  $('btnPublicarMesmoAssim').classList.toggle('hidden', !(p && p.situacao === 'confirmar'));
+  let texto;
+  if (p && p.situacao === 'enviando') texto = `Enviando… parte ${p.parte} de ${p.partes}.`;
+  else if (p && p.situacao === 'confirmar') texto = `ATENÇÃO: a base importada agora tem ${p.novos} produtos e a que está nos computadores tem ${p.produtos}. Confira se o arquivo é o certo.`;
+  else if (p) texto = `Enviada: ${p.produtos.toLocaleString('pt-BR')} produtos, ${formatarDataHora(p.publicadoEm)}.`;
+  else texto = info && info.origem !== 'nuvem' ? 'Verificando…' : 'Nenhuma base do Onepet importada neste computador ainda.';
+  $('infoBase').textContent = texto;
+}
+
+$('btnEntrarNuvem').addEventListener('click', async (ev) => {
+  $('contaErro').textContent = '';
+  ev.target.disabled = true;
+  try {
+    await nuvem.entrarGestor($('inputEmailNuvem').value, $('inputSenhaNuvem').value);
+    $('inputSenhaNuvem').value = '';
+    await atualizar();
+    // o computador do gestor também entra no balanço, para as contagens dele chegarem aos outros
+    if (!nuvem.situacao.aparelho && nuvem.gestor.codigo) await ligarComputador(nuvem.gestor.codigo, { ehGestor: true });
+  } catch (e) {
+    $('contaErro').textContent = e.message;
+  }
+  ev.target.disabled = false;
+  await atualizar();
+});
+$('inputSenhaNuvem').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') $('btnEntrarNuvem').click(); });
+$('btnSairConta').addEventListener('click', async () => { await nuvem.sairGestor(); await atualizar(); });
+$('btnLigarEste').addEventListener('click', async () => { await ligarComputador(nuvem.gestor.codigo, { ehGestor: true }); await atualizar(); });
+$('btnNovoCodigo').addEventListener('click', async () => {
+  if (!(await confirmar('Gerar outro código? O atual deixa de funcionar. Computadores já ligados continuam ligados.'))) return;
+  await nuvem.gerarCodigo().catch(() => toast('Não foi possível gerar agora.', 'erro'));
+});
+$('btnNovoBalanco').addEventListener('click', async () => {
+  if (!(await confirmar('Abrir um balanço NOVO? A soma recomeça do zero. Finalize antes as contagens abertas: o que for bipado nelas fica no balanço antigo, que sai desta tela (continua guardado na nuvem).'))) return;
+  await nuvem.novoBalanco().then(() => toast('Balanço novo aberto.', '')).catch(() => toast('Não foi possível abrir agora (sem internet?).', 'erro'));
+});
+$('btnPublicarMesmoAssim').addEventListener('click', () => nuvem.publicarBase({ forcar: true }).catch(() => toast('Não foi possível enviar agora.', 'erro')));
+$('buscaConsolidado').addEventListener('input', () => atualizar());
+
+let agendado = null;
+const agendar = () => { clearTimeout(agendado); agendado = setTimeout(atualizar, 400); };
+['bip:consolidado', 'bip:nuvem', 'bip:mudou'].forEach((e) => window.addEventListener(e, agendar));
+window.addEventListener('bip:base-importada', async () => { await carregarBase(); agendar(); });
+setInterval(atualizar, 15000); // "parado há X min" anda mesmo sem chegar leitura

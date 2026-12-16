@@ -30,12 +30,50 @@ export async function carregarSessoesDoDispositivo() {
     const desconhecido = (i) => String(i.chave).startsWith('DESCONHECIDO:');
     return {
       id: s.id, setor: s.setor, operador: s.operador, inicio: s.inicio, fim: s.fim, status: s.status, dispositivo: s.maquina,
+      balancoId: s.balancoId,
       itens: itens.filter((i) => !desconhecido(i)).map((i) => ({
         sku: i.sku, descricao: i.descricao, qtd: i.qtd,
       })),
       desconhecidos: itens.filter(desconhecido).map((i) => ({ ean: i.ean, qtd: i.qtd })),
     };
   }));
+}
+
+// Consolidado automático: tudo que chegou pela nuvem, mais as contagens deste computador (sempre
+// as mais atuais daqui) e os .zip do plano B — cada sessão entra uma vez só, pelo número dela.
+export async function carregarConsolidadoAutomatico() {
+  const nuvem = await getConfig('nuvemConsolidado', null);
+  if (!nuvem || !nuvem.balanco) return null;
+  const { balanco } = nuvem;
+  const porId = new Map();
+  let zipDeOutroBalanco = 0;
+
+  const zip = await obterConsolidacao();
+  for (const s of zip ? zip.sessoes : []) {
+    const id = s.sessao_id || s.id;
+    if (s.inicio && s.inicio < balanco.iniciadoEm) { zipDeOutroBalanco++; continue; }
+    porId.set(id, { ...s, id, desconhecidos: s.desconhecidos || [], fonte: 'zip' });
+  }
+  for (const s of nuvem.sessoes) {
+    const doZip = porId.get(s.id);
+    // o .zip só existe de sessão finalizada: vale mais que uma cópia da nuvem ainda em andamento
+    if (doZip && s.status !== 'finalizada') continue;
+    porId.set(s.id, { ...s, fonte: 'nuvem' });
+  }
+  for (const s of await carregarSessoesDoDispositivo()) {
+    if (s.balancoId === balanco.balancoId || (!s.balancoId && s.inicio >= balanco.iniciadoEm)) porId.set(s.id, { ...s, fonte: 'local' });
+    else porId.delete(s.id);
+  }
+  for (const x of await getConfig('nuvemExcluir', [])) porId.delete(x.sessaoId);
+
+  return {
+    balanco,
+    atualizadoEm: nuvem.atualizadoEm,
+    dispositivos: nuvem.dispositivos,
+    sessoes: [...porId.values()].sort((a, b) => (a.inicio < b.inicio ? 1 : -1)),
+    estoqueManual: zip ? zip.estoqueManual : null,
+    zipDeOutroBalanco,
+  };
 }
 
 export async function salvarConsolidacao({ sessoes, desconhecidos, estoqueManual }) {
@@ -51,6 +89,6 @@ export async function obterConsolidacao() {
   const c = await getConfig(CHAVE_CONSOLIDACAO, null);
   if (!c) return null;
   // consolidações guardadas por versões antigas traziam preço do arquivo: vale só a base
-  const sessoes = c.sessoes.map((s) => ({ ...s, itens: s.itens.map((i) => ({ sku: i.sku, qtd: i.qtd })) }));
+  const sessoes = c.sessoes.map((s) => ({ ...s, desconhecidos: s.desconhecidos || [], itens: s.itens.map((i) => ({ sku: i.sku, qtd: i.qtd })) }));
   return { ...c, sessoes, estoqueManual: c.estoqueManual ? new Map(c.estoqueManual) : null };
 }

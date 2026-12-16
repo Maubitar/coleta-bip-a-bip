@@ -1,0 +1,127 @@
+// Regras de segurança do Bip-a-Bip (Firestore).
+// Cole este arquivo inteiro em: Console do Firebase > Firestore Database > Regras > Publicar.
+//
+// Princípios:
+//  - Nada financeiro entra na nuvem: cada documento só aceita a lista de campos abaixo, e os
+//    textos com quantidades/produtos só aceitam o formato combinado (sem coluna a mais).
+//  - Computador da loja (login anônimo) precisa do código de pareamento, escreve só nos próprios
+//    documentos e só lê a lista de produtos.
+//  - Gestor (e-mail e senha) precisa estar cadastrado à mão na coleção "gestores".
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function logado() { return request.auth != null; }
+    function gestor() {
+      return logado() && exists(/databases/$(database)/documents/gestores/$(request.auth.uid));
+    }
+    function pareado() {
+      return logado() && exists(/databases/$(database)/documents/dispositivos/$(request.auth.uid));
+    }
+    function campos(permitidos) { return request.resource.data.keys().hasOnly(permitidos); }
+    function texto(v, max) { return v is string && v.size() <= max; }
+
+    // Só é criado à mão no console. Cada um só consegue conferir se é o próprio.
+    match /gestores/{uid} {
+      allow get: if logado() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    // Códigos de pareamento. Quem sabe o código pode conferir; só o gestor lista, cria e apaga.
+    match /codigos/{codigo} {
+      allow get: if logado();
+      allow list: if gestor();
+      allow create, update: if gestor() && campos(['ativo', 'criadoEm'])
+        && request.resource.data.ativo is bool;
+      allow delete: if gestor();
+    }
+
+    function codigoValido(c) {
+      return c is string
+        && exists(/databases/$(database)/documents/codigos/$(c))
+        && get(/databases/$(database)/documents/codigos/$(c)).data.ativo == true;
+    }
+
+    function dadosDispositivo() {
+      return campos(['codigo', 'nome', 'vistoEm', 'setor', 'operador', 'sessaoId', 'pendentes', 'versaoApp'])
+        && texto(request.resource.data.nome, 80)
+        && request.resource.data.vistoEm == request.time
+        && texto(request.resource.data.get('setor', ''), 80)
+        && texto(request.resource.data.get('operador', ''), 80)
+        && texto(request.resource.data.get('sessaoId', ''), 80)
+        && request.resource.data.get('pendentes', 0) is int
+        && texto(request.resource.data.get('versaoApp', ''), 40);
+    }
+
+    match /dispositivos/{uid} {
+      allow get: if gestor() || (logado() && request.auth.uid == uid);
+      allow list: if gestor();
+      allow create: if logado() && request.auth.uid == uid
+        && dadosDispositivo() && codigoValido(request.resource.data.codigo);
+      allow update: if logado() && request.auth.uid == uid
+        && dadosDispositivo() && request.resource.data.codigo == resource.data.codigo;
+      allow delete: if gestor() || (logado() && request.auth.uid == uid);
+    }
+
+    match /estado/{doc} {
+      allow read: if gestor() || pareado();
+      allow write: if gestor() && campos(['balancoId', 'nome', 'iniciadoEm']);
+    }
+
+    match /balancos/{balancoId} {
+      allow read: if gestor() || pareado();
+      allow create, update: if gestor() && campos(['nome', 'iniciadoEm']);
+      allow delete: if gestor();
+
+      // Fotografia da sessão: o documento inteiro é regravado a cada envio (reenviar não soma).
+      match /sessoes/{docId} {
+        function doProprio() {
+          return docId.matches(request.auth.uid + '_.*');
+        }
+        function fotografiaValida() {
+          return campos(['uid', 'sessaoId', 'dispositivo', 'setor', 'operador', 'inicio', 'fim', 'status',
+              'versao', 'itens', 'desconhecidos', 'totalSkus', 'totalUnidades', 'ultimaLeitura',
+              'atualizadoEm', 'versaoApp'])
+            && request.resource.data.uid == request.auth.uid
+            && texto(request.resource.data.sessaoId, 80)
+            && texto(request.resource.data.dispositivo, 80)
+            && texto(request.resource.data.setor, 80)
+            && texto(request.resource.data.operador, 80)
+            && texto(request.resource.data.inicio, 40)
+            && texto(request.resource.data.fim, 40)
+            && request.resource.data.status in ['aberta', 'pausada', 'finalizada']
+            && request.resource.data.versao is int
+            && request.resource.data.totalSkus is int
+            && request.resource.data.totalUnidades is number
+            && texto(request.resource.data.ultimaLeitura, 40)
+            && request.resource.data.atualizadoEm == request.time
+            && texto(request.resource.data.versaoApp, 40)
+            // só "codigo:quantidade;" — não há onde colocar preço ou estoque
+            && request.resource.data.itens is string
+            && request.resource.data.itens.matches('([^:;]{1,80}:-?[0-9]{1,16}([.][0-9]{1,6})?;)*')
+            && request.resource.data.desconhecidos is string
+            && request.resource.data.desconhecidos.matches('([^:;]{1,120}:-?[0-9]{1,16}([.][0-9]{1,6})?;)*');
+        }
+        allow read: if gestor();
+        allow create: if pareado() && doProprio() && fotografiaValida();
+        allow update: if pareado() && doProprio() && fotografiaValida()
+          && request.resource.data.versao >= resource.data.versao;
+        allow delete: if gestor() || (pareado() && doProprio());
+      }
+    }
+
+    // Lista de produtos SEM preços e SEM estoque: código interno, nome, grupo e códigos de barras.
+    match /base/{doc} {
+      allow read: if gestor() || pareado();
+      allow write: if gestor() && campos(['versao', 'partes', 'produtos', 'codigos', 'publicadoEm']);
+    }
+    match /baseParte/{id} {
+      allow read: if gestor() || pareado();
+      allow create, update: if gestor() && campos(['versao', 'n', 'dados'])
+        && request.resource.data.dados is string
+        // exatamente 4 colunas por linha
+        && request.resource.data.dados.matches('([^\\t\\n]*\\t[^\\t\\n]*\\t[^\\t\\n]*\\t[^\\t\\n]*\\n)*');
+      allow delete: if gestor();
+    }
+  }
+}

@@ -1,20 +1,21 @@
 // Gerado automaticamente a partir de js/src/historico.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "3044bb1";
+  var BUILD = "ead0045";
 
   // js/src/marca.js
-  var img = new Image();
-  img.onload = () => {
-    document.querySelectorAll(".topbar .brand, .so-imprimir").forEach((el) => {
-      const logo = img.cloneNode();
-      logo.className = "logo";
-      el.prepend(logo);
+  function colocar(seletor, arquivo) {
+    document.querySelectorAll(seletor).forEach((el) => {
+      const img = new Image();
+      img.className = "logo";
+      img.alt = "Pet's Go";
+      img.src = arquivo;
+      el.prepend(img);
       el.classList.add("com-logo");
     });
-  };
-  img.alt = "Pet's Go";
-  img.src = "logo-petsgo.png";
+  }
+  colocar(".topbar .brand", "icons/logo-cabecalho.png");
+  colocar(".so-imprimir", "icons/logo-cabecalho.png");
 
   // js/src/swRegistro.js
   var URL_PUBLICADA = "https://maubitar.github.io/coleta-bip-a-bip/";
@@ -162,6 +163,9 @@
       });
     });
   }
+  function avisar(evento = "bip:mudou") {
+    if (typeof window !== "undefined") window.dispatchEvent(new Event(evento));
+  }
   function reqProm(request) {
     return new Promise((resolve, reject) => {
       request.onsuccess = () => resolve(request.result);
@@ -204,9 +208,17 @@
       return registros;
     });
   }
-  async function excluirSessao(sessaoId) {
+  async function anotarExclusao(t, sessoes) {
+    const alvo = sessoes.filter((s) => s && s.balancoId && s.balancoId !== "fora").map((s) => ({ sessaoId: s.id, balancoId: s.balancoId }));
+    if (!alvo.length) return;
+    const store = t.objectStore("config");
+    const atual = await reqProm(store.get("nuvemExcluir"));
+    store.put({ key: "nuvemExcluir", value: [...atual ? atual.value : [], ...alvo] });
+  }
+  async function excluirSessao(sessaoId, { manterNoConsolidado = false } = {}) {
     const db = await abrirDB();
-    return tx(db, ["sessoes", "log", "itens"], "readwrite", async (t) => {
+    const apagados = await tx(db, ["sessoes", "log", "itens", "config"], "readwrite", async (t) => {
+      if (!manterNoConsolidado) await anotarExclusao(t, [await reqProm(t.objectStore("sessoes").get(sessaoId))]);
       t.objectStore("sessoes").delete(sessaoId);
       const logStore = t.objectStore("log");
       const logIdx = logStore.index("sessaoId");
@@ -218,6 +230,8 @@
       itensIds.forEach((id) => itensStore.delete(id));
       return { logApagados: logIds.length, itensApagados: itensIds.length };
     });
+    avisar();
+    return apagados;
   }
 
   // js/src/util.js
@@ -616,7 +630,8 @@
   });
   var PALAVRA_CONFIRMACAO = "APAGAR";
   async function confirmarExclusaoSessao(sessao) {
-    const avisoConsolidacao = '<p style="color:var(--danger)">O que já foi exportado (.zip) ou consolidado <b>não é desfeito</b> — isso só remove o registro local deste dispositivo.</p>';
+    const avisoConsolidacao = '<p style="color:var(--danger)">Arquivos .zip já exportados <b>não são desfeitos</b>.</p><label class="opcao"><input type="checkbox" id="checkTirarNuvem" checked> Tirar também esta contagem do consolidado automático</label>';
+    let tirarDaNuvem = true;
     const confirmado = await abrirModal(`
     <h3 style="color:var(--danger)"><i class="ic ic-lixeira" aria-hidden="true"></i>Excluir esta sessão</h3>
     <p style="color:var(--text-dim)">
@@ -642,19 +657,21 @@
         });
         overlay.querySelector('[data-acao="nao"]').addEventListener("click", () => fechar(false));
         btnConfirmar.addEventListener("click", () => {
-          if (!btnConfirmar.disabled) fechar(true);
+          if (btnConfirmar.disabled) return;
+          tirarDaNuvem = overlay.querySelector("#checkTirarNuvem").checked;
+          fechar(true);
         });
         inputConfirmar.focus();
       }
     });
-    return confirmado;
+    return confirmado ? { tirarDaNuvem } : null;
   }
   async function excluirSessaoDaLista(sessaoId) {
     const sessao = todasSessoes.find((s) => s.id === sessaoId);
     if (!sessao) return false;
     const ok = await confirmarExclusaoSessao(sessao);
     if (!ok) return false;
-    await excluirSessao(sessaoId);
+    await excluirSessao(sessaoId, { manterNoConsolidado: !ok.tirarDaNuvem });
     toast("Sessão excluída.", "");
     await carregar();
     return true;

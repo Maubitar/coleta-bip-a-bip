@@ -1,20 +1,21 @@
 // Gerado automaticamente a partir de js/src/coleta.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "3044bb1";
+  var BUILD = "ead0045";
 
   // js/src/marca.js
-  var img = new Image();
-  img.onload = () => {
-    document.querySelectorAll(".topbar .brand, .so-imprimir").forEach((el) => {
-      const logo = img.cloneNode();
-      logo.className = "logo";
-      el.prepend(logo);
+  function colocar(seletor, arquivo) {
+    document.querySelectorAll(seletor).forEach((el) => {
+      const img = new Image();
+      img.className = "logo";
+      img.alt = "Pet's Go";
+      img.src = arquivo;
+      el.prepend(img);
       el.classList.add("com-logo");
     });
-  };
-  img.alt = "Pet's Go";
-  img.src = "logo-petsgo.png";
+  }
+  colocar(".topbar .brand", "icons/logo-cabecalho.png");
+  colocar(".so-imprimir", "icons/logo-cabecalho.png");
 
   // js/src/swRegistro.js
   var URL_PUBLICADA = "https://maubitar.github.io/coleta-bip-a-bip/";
@@ -176,6 +177,9 @@
       });
     });
   }
+  function avisar(evento = "bip:mudou") {
+    if (typeof window !== "undefined") window.dispatchEvent(new Event(evento));
+  }
   function reqProm(request) {
     return new Promise((resolve, reject) => {
       request.onsuccess = () => resolve(request.result);
@@ -246,14 +250,15 @@
   }
   async function criarSessao(sessao) {
     const db = await abrirDB();
-    return tx(db, ["sessoes"], "readwrite", async (t) => {
+    await tx(db, ["sessoes"], "readwrite", async (t) => {
       t.objectStore("sessoes").put(sessao);
-      return sessao;
     });
+    avisar();
+    return sessao;
   }
   async function atualizarSessao(id, patch) {
     const db = await abrirDB();
-    return tx(db, ["sessoes"], "readwrite", async (t) => {
+    const atualizada = await tx(db, ["sessoes"], "readwrite", async (t) => {
       const store = t.objectStore("sessoes");
       const atual = await reqProm(store.get(id));
       if (!atual) throw new Error("Sessão não encontrada: " + id);
@@ -261,6 +266,8 @@
       store.put(nova);
       return nova;
     });
+    avisar();
+    return atualizada;
   }
   async function obterSessao(id) {
     const db = await abrirDB();
@@ -321,7 +328,7 @@
   }
   async function registrarLeitura(sessaoId, ean, meta) {
     const db = await abrirDB();
-    return tx(db, ["produtos", "correcoes", "log", "itens"], "readwrite", async (t) => {
+    const gravado = await tx(db, ["produtos", "correcoes", "log", "itens"], "readwrite", async (t) => {
       const eanLimpo = limparCodigo(ean);
       const produto = await resolverEan(t, ean);
       const desconhecido = !produto;
@@ -349,10 +356,12 @@
         codigoRepetido: !!(produto && produto.codigoRepetido)
       };
     });
+    avisar();
+    return gravado;
   }
   async function definirQuantidadeManual(sessaoId, chave, novoValor, modo, meta) {
     const db = await abrirDB();
-    return tx(db, ["log", "itens"], "readwrite", async (t) => {
+    const gravado = await tx(db, ["log", "itens"], "readwrite", async (t) => {
       const itensStore = t.objectStore("itens");
       const id = idItem(sessaoId, chave);
       const existente = await reqProm(itensStore.get(id));
@@ -370,10 +379,12 @@
       });
       return resultado;
     });
+    avisar();
+    return gravado;
   }
   async function desfazerUltimaLeitura(sessaoId, ultimoLogId, meta) {
     const db = await abrirDB();
-    return tx(db, ["log", "itens"], "readwrite", async (t) => {
+    const gravado = await tx(db, ["log", "itens"], "readwrite", async (t) => {
       const logStore = t.objectStore("log");
       const original = await reqProm(logStore.get(ultimoLogId));
       if (!original || original.sessaoId !== sessaoId) throw new Error("Leitura original não encontrada para desfazer.");
@@ -388,6 +399,8 @@
       });
       return { ...resultado, chaveDesfeita: original.chave, origemOriginal: original.origem };
     });
+    avisar();
+    return gravado;
   }
   async function registrarMarcador(sessaoId, origem, meta) {
     const db = await abrirDB();
@@ -738,18 +751,25 @@
   var DIAS_BASE_ANTIGA = 7;
   async function obterStatusBase() {
     const total = await contarProdutos();
-    if (total === 0) return { tipo: "sem-base", produtos: 0, em: null };
+    if (total === 0) return { tipo: "sem-base", produtos: 0, em: null, pareado: !!await getConfig("nuvemAparelho", null) };
     const info = await getConfig("baseImportInfo", null);
     if (!info) {
       const produtos = new Set((await obterTodosProdutos()).map((p) => p.sku)).size;
       return { tipo: "sem-data", produtos, em: null };
     }
+    if (info.origem === "nuvem") return { tipo: "nuvem", produtos: info.totalSkus, em: info.em };
     const dias = (Date.now() - new Date(info.em).getTime()) / 864e5;
     return { tipo: dias > DIAS_BASE_ANTIGA ? "antiga" : "ok", produtos: info.totalSkus, em: info.em, dias: Math.floor(dias) };
   }
   var milhar = (n) => Number(n).toLocaleString("pt-BR");
   var dataCurta = (iso) => formatarDataHora(iso).slice(0, 16);
   function htmlStatusBase(status, { somenteProblemas = false } = {}) {
+    if (status.tipo === "sem-base" && status.pareado) {
+      return '<div class="aviso-base atencao">Aguardando a lista de produtos do gestor — por enquanto tudo cai como desconhecido.<small>Ela chega sozinha. Se demorar, confira a internet e peça ao gestor para abrir o Painel ao vivo.</small></div>';
+    }
+    if (status.tipo === "nuvem") {
+      return somenteProblemas ? "" : `<div class="aviso-base ok">Lista de produtos recebida do gestor em ${dataCurta(status.em)} — ${milhar(status.produtos)} produtos.</div>`;
+    }
     if (status.tipo === "sem-base") {
       return '<div class="aviso-base erro">BASE NÃO IMPORTADA — tudo vai cair como desconhecido.<small>Peça ao gerente para importar a base em Configurações.</small></div>';
     }
@@ -1000,12 +1020,7 @@
     document.getElementById("cardSugestaoEan").classList.add("hidden");
     document.getElementById("painelAtual").classList.remove("alerta-repeticao");
     document.getElementById("avisoRepeticao").classList.add("hidden");
-    const [produtos, correcoes] = await Promise.all([obterTodosProdutos(), listarCorrecoes()]);
-    skusComCodigoRepetido = new Set(produtos.filter((p) => p.codigoRepetido).map((p) => p.sku));
-    indiceEansConhecidos = [
-      ...produtos.filter((p) => !p.ean.startsWith("SEM-EAN:")).map((p) => ({ ean: p.ean, sku: p.sku, descricao: p.descricao })),
-      ...correcoes.map((c) => ({ ean: c.ean, sku: c.sku, descricao: c.descricao }))
-    ];
+    await carregarIndiceDaBase();
     document.getElementById("hdrSetor").textContent = sessao.setor;
     document.getElementById("hdrOperador").textContent = sessao.operador;
     document.getElementById("hdrMaquina").textContent = `Dispositivo: ${maquina}`;
@@ -1023,6 +1038,26 @@
     elInputLeitura.value = "";
     elInputLeitura.focus();
   }
+  async function carregarIndiceDaBase() {
+    const [produtos, correcoes] = await Promise.all([obterTodosProdutos(), listarCorrecoes()]);
+    skusComCodigoRepetido = new Set(produtos.filter((p) => p.codigoRepetido).map((p) => p.sku));
+    indiceEansConhecidos = [
+      ...produtos.filter((p) => !p.ean.startsWith("SEM-EAN:")).map((p) => ({ ean: p.ean, sku: p.sku, descricao: p.descricao })),
+      ...correcoes.map((c) => ({ ean: c.ean, sku: c.sku, descricao: c.descricao }))
+    ];
+  }
+  var avisarSobreBase = () => renderizarStatusBase([document.getElementById("avisoBaseSessao"), document.getElementById("avisoBaseContagem")], { somenteProblemas: true });
+  window.addEventListener("bip:base", async () => {
+    await carregarIndiceDaBase();
+    await avisarSobreBase();
+    toast("Lista de produtos atualizada pelo gestor.", "");
+  });
+  async function conferirBalanco() {
+    const balanco = window.BipNuvem && window.BipNuvem.situacao.aparelho && window.BipNuvem.situacao.balanco;
+    const s = balanco && sessaoAtual ? await obterSessao(sessaoAtual.id) : null;
+    document.getElementById("avisoBalancoAntigo").classList.toggle("hidden", !(s && s.balancoId && s.balancoId !== balanco.balancoId));
+  }
+  window.addEventListener("bip:nuvem", conferirBalanco);
   function metaAtual() {
     return { setor: sessaoAtual.setor, operador: sessaoAtual.operador, maquina };
   }
@@ -1246,15 +1281,35 @@
     elInputLeitura.focus();
   });
   async function confirmarFinalizacao() {
-    const ok = await confirmar("Finalizar sessão? Depois disso ela vira somente leitura e os arquivos serão exportados.");
+    const ok = await confirmar("Finalizar sessão? Depois disso ela vira somente leitura.");
     if (!ok) return;
     const fim = agoraISO();
     await atualizarSessao(sessaoAtual.id, { status: "finalizada", fim });
     sessaoAtual.fim = fim;
     sessaoAtual.status = "finalizada";
-    await exportarArquivosSessao(sessaoAtual);
-    mostrarView("concluido");
+    await concluir();
   }
+  async function concluir() {
+    const nuvem = window.BipNuvem;
+    const ligado = !!(nuvem && nuvem.situacao.aparelho);
+    const titulo = document.getElementById("concluidoTitulo");
+    const texto = document.getElementById("concluidoTexto");
+    const botao = document.getElementById("btnBaixarZip");
+    mostrarView("concluido");
+    if (!ligado) {
+      await exportarArquivosSessao(sessaoAtual);
+      titulo.textContent = "Sessão finalizada e exportada";
+      texto.textContent = "O arquivo .zip desta sessão foi baixado. Envie para o computador do gestor.";
+      botao.textContent = "Baixar o .zip de novo";
+      return;
+    }
+    titulo.textContent = "Sessão finalizada";
+    texto.textContent = "Enviando para o painel do gestor…";
+    botao.textContent = "Baixar .zip (plano B, sem internet)";
+    const enviado = await nuvem.aguardarEnvio(sessaoAtual.id);
+    texto.textContent = enviado ? "Contagem enviada ao painel do gestor. Não precisa fazer mais nada." : "Sem internet agora. A contagem está salva e será enviada sozinha quando a conexão voltar (deixe o app aberto). Se não houver internet hoje, baixe o .zip e entregue ao gestor.";
+  }
+  document.getElementById("btnBaixarZip").addEventListener("click", () => exportarArquivosSessao(sessaoAtual));
   document.getElementById("btnConfirmarFinalizar").addEventListener("click", confirmarFinalizacao);
   document.addEventListener("keydown", (ev) => {
     if (views.contagem.classList.contains("hidden")) return;
@@ -1270,7 +1325,7 @@
     }
   });
   (async () => {
-    renderizarStatusBase([document.getElementById("avisoBaseSessao"), document.getElementById("avisoBaseContagem")], { somenteProblemas: true });
+    avisarSobreBase();
     await popularSetores();
     await popularOperadores();
     await popularSessoesAbertas();

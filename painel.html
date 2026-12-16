@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Painel ao vivo — Bip-a-Bip</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1e3f90">
+<link rel="icon" href="icons/favicon-32.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="topbar">
+  <div class="brand"><span>Painel ao vivo</span></div>
+  <div><a href="consolidador.html" class="btn ghost"><i class="ic ic-voltar" aria-hidden="true"></i>Área do Gerente</a></div>
+</div>
+
+<div class="container" id="view-login">
+  <div class="card" style="max-width:420px;margin:2em auto">
+    <h2><i class="ic ic-cadeado" aria-hidden="true"></i>Área do Gerente</h2>
+    <p id="loginInstrucao" style="color:var(--text-dim)"><span class="carregando">Carregando…</span></p>
+    <div class="field">
+      <label id="lblSenha">Senha</label>
+      <input type="password" id="inputSenha" autocomplete="off">
+    </div>
+    <div class="field hidden" id="campoConfirmarSenha">
+      <label>Confirmar senha</label>
+      <input type="password" id="inputSenhaConfirmar" autocomplete="off">
+    </div>
+    <button id="btnEntrar" class="primary" style="width:100%">Entrar</button>
+    <div id="loginErro" style="color:var(--danger);margin-top:0.8em"></div>
+  </div>
+</div>
+
+<div class="container hidden" id="view-painel">
+  <div class="card hidden" id="semNuvem">
+    <h2>A nuvem ainda não foi configurada</h2>
+    <p>Siga o guia do Firebase (arquivo <code>GUIA_FIREBASE.md</code>). Enquanto isso o app funciona pelo plano B: arquivos .zip no Consolidador.</p>
+  </div>
+
+  <div class="card hidden" id="cardConta">
+    <h2>Entrar na conta do gestor (nuvem)</h2>
+    <p style="color:var(--text-dim)">E-mail e senha criados no console do Firebase. Só precisa fazer uma vez neste computador.</p>
+    <div class="field"><label for="inputEmailNuvem">E-mail</label><input type="email" id="inputEmailNuvem" autocomplete="username"></div>
+    <div class="field"><label for="inputSenhaNuvem">Senha da conta</label><input type="password" id="inputSenhaNuvem" autocomplete="current-password"></div>
+    <button id="btnEntrarNuvem" class="primary" style="width:100%">Entrar</button>
+    <div id="contaErro" style="color:var(--danger);margin-top:0.8em"></div>
+  </div>
+
+  <div id="painel" class="hidden">
+    <div id="avisosPainel"></div>
+
+    <div class="card">
+      <h2 id="nomeBalanco">Balanço</h2>
+      <p class="nota" id="infoBalanco"></p>
+      <div class="kpis tres">
+        <div class="card kpi principal"><div class="rotulo">Unidades contadas</div><div class="valor-principal" id="kUnidades">0</div></div>
+        <div class="card kpi"><div class="rotulo">SKUs diferentes</div><div class="valor-principal" id="kSkus">0</div></div>
+        <div class="card kpi"><div class="rotulo">Computadores com contato</div><div class="valor-principal" id="kOnline">0</div></div>
+      </div>
+      <a href="dashboard.html" class="btn primary"><i class="ic ic-dinheiro" aria-hidden="true"></i>Ver valores no Dashboard</a>
+    </div>
+
+    <div class="card">
+      <h2>Computadores</h2>
+      <div class="tabela-scroll"><table class="c4 c5"><thead><tr><th>Computador</th><th>Setor</th><th>Operador</th><th>SKUs</th><th>Unidades</th><th>Última leitura</th><th>Situação</th><th></th></tr></thead><tbody id="tAparelhos"></tbody></table></div>
+    </div>
+
+    <div class="card">
+      <h2>Sessões</h2>
+      <div class="tabela-scroll"><table class="c5 c6"><thead><tr><th>Setor</th><th>Operador</th><th>Computador</th><th>Situação</th><th>SKUs</th><th>Unidades</th><th>Última leitura</th></tr></thead><tbody id="tSessoes"></tbody></table></div>
+    </div>
+
+    <div class="card">
+      <h2>Consolidado por produto</h2>
+      <p class="nota">Soma automática de todos os setores e computadores. A última coluna mostra de onde veio cada quantidade.</p>
+      <div class="field"><input type="text" id="buscaConsolidado" placeholder="Procurar por SKU ou nome" autocomplete="off"></div>
+      <div class="tabela-scroll"><table class="c3"><thead><tr><th>SKU</th><th>Produto</th><th>Total</th><th>De onde veio</th></tr></thead><tbody id="tConsolidado"></tbody></table></div>
+      <p class="nota" id="notaConsolidado"></p>
+    </div>
+
+    <div class="card">
+      <h2>Ligar um computador da loja</h2>
+      <p>No computador, abra o app e digite este código (só na primeira vez):</p>
+      <div class="codigo-pareamento" id="codigoPareamento">—</div>
+      <p class="nota">Ou leia o QR com um celular ou tablet:</p>
+      <div id="qrPareamento" class="qr"></div>
+      <div id="ligarEste" class="hidden" style="margin:0.8em 0">
+        <button id="btnLigarEste" class="ghost">Este computador também vai contar: ligar agora</button>
+      </div>
+      <button id="btnNovoCodigo" class="ghost">Gerar outro código</button>
+    </div>
+
+    <div class="card">
+      <h2>Lista de produtos dos computadores da loja</h2>
+      <p class="nota">Vai sem preços e sem estoque: só código interno, nome, grupo e códigos de barras. É enviada sozinha quando você importa o CSV do Onepet neste computador.</p>
+      <p id="infoBase"></p>
+      <button id="btnPublicarMesmoAssim" class="danger hidden">Enviar mesmo assim</button>
+    </div>
+
+    <div class="card">
+      <h2>Outras ações</h2>
+      <div class="row">
+        <button id="btnNovoBalanco" class="ghost">Abrir um balanço novo</button>
+        <button id="btnSairConta" class="ghost">Sair da conta do gestor</button>
+      </div>
+      <p class="nota" id="infoConta"></p>
+    </div>
+  </div>
+</div>
+
+<div id="toastContainer"></div>
+<script src="nuvem-config.js"></script>
+<script src="js/nuvem.js"></script>
+<script src="js/painel.js"></script>
+</body>
+</html>

@@ -6,7 +6,8 @@
 <title>Coleta — Bip-a-Bip</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#1e3f90">
-<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="icon" href="icons/favicon-32.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -50,6 +51,7 @@
   </div>
   <div id="bannerPausa" class="banner pausa hidden"><i class="ic ic-pausa" aria-hidden="true"></i>Pausa marcada — a contagem continua normalmente</div>
   <div id="avisoBaseContagem"></div>
+  <div id="avisoBalancoAntigo" class="aviso-base erro hidden">Esta contagem NÃO está entrando no balanço atual (é de antes dele).<small>Finalize esta sessão e inicie uma nova.</small></div>
 
   <div class="layout-contagem">
     <div class="coluna-principal">
@@ -151,8 +153,9 @@
 <div class="hidden" id="view-concluido">
   <div class="container">
     <div class="card" style="text-align:center">
-      <h2><i class="ic ic-ok" aria-hidden="true"></i>Sessão finalizada e exportada</h2>
-      <p>Os 3 arquivos CSV desta sessão foram baixados. Envie-os para o dispositivo central para consolidação.</p>
+      <h2><i class="ic ic-ok" aria-hidden="true"></i><span id="concluidoTitulo">Sessão finalizada</span></h2>
+      <p id="concluidoTexto"></p>
+      <button id="btnBaixarZip" class="ghost">Baixar .zip (plano B)</button>
       <a href="index.html" class="btn primary" style="margin-top:0.8em">Voltar ao início</a>
     </div>
   </div>
@@ -161,6 +164,8 @@
 <div id="modalContainer"></div>
 <div id="toastContainer"></div>
 
+<script src="nuvem-config.js"></script>
+<script src="js/nuvem.js"></script>
 <script src="js/coleta.js"></script>
 </body>
 </html>

@@ -70,6 +70,10 @@ async function renderizarBase() {
   const el = document.getElementById('resumoImportacao');
   el.classList.toggle('hidden', !info || (await contarProdutos()) === 0);
   if (!info) return;
+  if (info.origem === 'nuvem') {
+    el.innerHTML = `<p style="color:var(--text-dim)">Este computador recebe a lista de produtos pronta do gestor (${n(info.totalSkus)} produtos, ${formatarDataHora(info.em)}). <b>Não precisa importar CSV aqui.</b></p>`;
+    return;
+  }
   const linhas = [
     ['Total de SKUs', info.totalSkus],
     ['Com custo', info.comCusto],
@@ -151,6 +155,7 @@ function confirmarImportacao(resultado, info) {
   return abrirModal(`
     <h3>Conferir antes de importar</h3>
     <p>${info.formato === 'onepet' ? 'Relatório do Onepet' : 'Planilha simples'}: <b>${n(info.totalSkus)}</b> produtos e <b>${n(info.totalEans)}</b> códigos de barras. Isso substitui a base atual; as contagens feitas não são apagadas.</p>
+    ${window.BipNuvem && window.BipNuvem.configurada ? '<p class="nota">Depois de importar, os outros computadores recebem sozinhos código, nome, grupo e códigos de barras. Preços e estoque ficam só aqui.</p>' : ''}
     ${avisosImportacao(info)}${conferencia(info)}${tabelaAmostra(info.amostra)}${detalhesImportacao(info)}
     <div class="row" style="margin-top:1em">
       <button data-acao="nao" class="ghost">Cancelar</button>
@@ -190,6 +195,7 @@ async function importarArquivo(file) {
   alerta.innerHTML = '<div class="carregando">Gravando a base…</div>';
   await importarProdutos(resultado.produtos);
   await setConfig('baseImportInfo', { ...info, em: new Date().toISOString() });
+  window.dispatchEvent(new Event('bip:base-importada')); // a lista (sem preços) segue para os outros PCs
   alerta.innerHTML = '';
   toast(`${n(info.totalSkus)} produtos importados (${n(info.totalEans)} códigos de barras).`, '');
   await renderizarBase();
@@ -266,3 +272,4 @@ montarGateSenha({
 });
 
 iniciar();
+window.addEventListener('bip:base', renderizarBase);

@@ -6,7 +6,8 @@
 <title>Coleta Bip-a-Bip — Pet's Go</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#1e3f90">
-<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="icon" href="icons/favicon-32.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -16,6 +17,21 @@
 </div>
 
 <div class="container">
+  <div class="abertura"><img src="logo-petsgo.png" alt="Pet's Go — pet shop delivery" width="1080" height="1080"></div>
+
+  <div class="card hidden" id="cardNuvem">
+    <div id="nuvemLigado" class="hidden"><p id="nuvemTexto" style="margin:0"></p></div>
+    <div id="nuvemDesligado">
+      <h2>Ligar este computador ao balanço</h2>
+      <p style="color:var(--text-dim)">Só na primeira vez. Peça o código ao gestor.</p>
+      <div class="row">
+        <input type="text" id="inputCodigo" class="campo-codigo" placeholder="Código" autocomplete="off" autocapitalize="characters">
+        <button id="btnParear" class="primary" style="flex:0 0 auto">Ligar</button>
+      </div>
+      <div id="nuvemErro" style="color:var(--danger);margin-top:0.6em"></div>
+    </div>
+  </div>
+
   <div class="card" id="cardStatus">
     <h2>Status do dispositivo</h2>
     <div id="statusBase"><span class="carregando">Carregando…</span></div>
@@ -40,6 +56,11 @@
       <div class="titulo">Consolidador</div>
       <div class="desc">Importar sessões finalizadas e gerar os arquivos finais para o Onepet.</div>
     </a>
+    <a class="menu-btn" href="painel.html">
+      <div class="quadro"><i class="ic ic-atualizar" aria-hidden="true"></i></div>
+      <div class="titulo">Painel ao vivo (gestor)</div>
+      <div class="desc">Andamento de todos os computadores e soma automática.</div>
+    </a>
     <a class="menu-btn" href="historico.html">
       <div class="quadro"><i class="ic ic-relogio" aria-hidden="true"></i></div>
       <div class="titulo">Histórico / Auditoria</div>
@@ -55,6 +76,8 @@
 
 <footer class="rodape">Regra de ouro: o estoque físico contado é a verdade. Este app só conta e consolida — a aplicação no Onepet é sempre manual.<div id="infoVersao" class="info-versao"></div></footer>
 
+<script src="nuvem-config.js"></script>
+<script src="js/nuvem.js"></script>
 <script src="js/index.js"></script>
 </body>
 </html>
