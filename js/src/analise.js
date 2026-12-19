@@ -8,6 +8,7 @@
 import { formatarMoeda } from './util.js';
 import { chaveTexto } from './leitura.js';
 import { aplicarVendas, listasDeVendas } from './vendas.js';
+import { reconhecerPelaLista } from './reconhecer.js';
 
 export const formatarQtd = (n) => (Number(n) || 0).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
 export const formatarPct = (n) => `${(Number(n) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
@@ -54,15 +55,31 @@ function resumoDeVendas(descontado, base, produtos, desconhecidosContados, nomes
 }
 
 // Para o Painel ao vivo: o mesmo resumo, a partir das sessões. Devolve também o que já foi descontado.
-export function resumirVendas(sessoes, produtos = [], desconhecidos = []) {
+export function resumirVendas(sessoesEntrada, produtosEntrada = [], desconhecidosEntrada = []) {
+  // códigos bipados antes da lista chegar: reconhecidos aqui, com a lista do gestor
+  const { sessoes, desconhecidos } = reconhecerPelaLista(sessoesEntrada, produtosEntrada, desconhecidosEntrada);
+  const produtos = produtosEntrada;
   const descontado = aplicarVendas(sessoes);
   const contados = new Map();
   desconhecidos.forEach((d) => contados.set(d.ean, (contados.get(d.ean) || 0) + d.qtd));
   return { descontado, vendas: resumoDeVendas(descontado, mapaBase(produtos), produtos, contados) };
 }
 
-export function analisar({ sessoes: sessoesBrutas, produtos = [], desconhecidos = [], estoqueManual = null }) {
+export function analisar({ sessoes: sessoesEntrada, produtos = [], desconhecidos: desconhecidosEntrada = [], estoqueManual = null }) {
   const base = mapaBase(produtos);
+  // "Aguardando lista": o que foi bipado antes da lista chegar e agora tem produto na base vira SKU
+  const reconhecido = reconhecerPelaLista(sessoesEntrada, produtos, desconhecidosEntrada);
+  const desconhecidos = reconhecido.desconhecidos;
+  const sessoesBrutas = reconhecido.sessoes.map((s) => ({
+    ...s,
+    itens: s.itens.map((i) => {
+      if (i.valorTotalCusto !== undefined || !i.sku) return i;
+      const p = base.get(i.sku);
+      const custoUnit = (p && p.custo) || 0;
+      const vendaUnit = (p && p.venda) || 0;
+      return { ...i, custoUnit, vendaUnit, valorTotalCusto: Math.round(custoUnit * i.qtd * 100) / 100, valorTotalVenda: Math.round(vendaUnit * i.qtd * 100) / 100 };
+    }),
+  }));
   // Venda durante o balanço: Final = Contado − Vendido (por SKU, todas as sessões). Daqui para a
   // frente 'qtd' de cada item já é o Final; 'bruto' guarda o que foi contado.
   const descontado = aplicarVendas(sessoesBrutas);

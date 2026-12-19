@@ -11,7 +11,7 @@ import { decodificarVendas } from './vendas.js';
 const PRODUTOS_POR_PARTE = 500;
 const LETRAS_CODIGO = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // sem O/0, I/1, L
 
-export const gestor = { ativo: false, email: '', codigo: '', balanco: null, publicacao: null, erro: '' };
+export const gestor = { ativo: false, email: '', codigo: '', balanco: null, publicacao: null, erro: '', pausado: false };
 let mudou = () => {};
 export function aoMudarGestor(fn) { mudou = fn; }
 
@@ -46,11 +46,37 @@ export async function entrarGestor(email, senha) {
   }
 }
 
-export async function sairGestor() {
+// Economia do plano gratuito: com a aba escondida os ouvintes do Firestore param (cada mudança
+// recebida é uma leitura cobrada) e voltam quando a aba reaparece. O que já chegou fica guardado.
+export const ESPERA_PAUSA_MS = 8000;
+let tempoPausa = null;
+function pararOuvintes() {
   cancelar.forEach((f) => f());
   cancelar = [];
   if (cancelarSessoes) cancelarSessoes();
   cancelarSessoes = null;
+}
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    clearTimeout(tempoPausa);
+    if (document.hidden) {
+      tempoPausa = setTimeout(() => {
+        if (!gestor.ativo || !document.hidden) return;
+        pararOuvintes();
+        gestor.ativo = false;
+        gestor.pausado = true;
+        mudou();
+      }, ESPERA_PAUSA_MS);
+    } else if (gestor.pausado) {
+      gestor.pausado = false;
+      ativar().catch((e) => { gestor.erro = explicarErro(e); mudou(); });
+    }
+  });
+}
+
+export async function sairGestor() {
+  pararOuvintes();
+  gestor.pausado = false;
   gestor.ativo = false;
   gestor.email = '';
   await signOut(nuvem.auth);

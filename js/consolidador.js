@@ -1,7 +1,7 @@
 // Gerado automaticamente a partir de js/src/consolidador.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "aaa4da1";
+  var BUILD = "cb2ed77";
 
   // js/src/marca.js
   function colocar(seletor, arquivo) {
@@ -171,6 +171,11 @@
     return s.toUpperCase();
   }
   var ehNotacaoCientifica = (codigo) => /^\d+([.,]\d+)?E\+?\d+$/i.test(String(codigo).trim());
+  function variacoesDeCodigo(codigo) {
+    if (/^0\d{12}$/.test(codigo)) return [codigo.slice(1)];
+    if (/^\d{12}$/.test(codigo)) return ["0" + codigo];
+    return [];
+  }
   function lerQuantidade(valor) {
     const s = String(valor ?? "").replace(INVISIVEIS, "").replace(/\s+/g, "");
     if (s === "") return { valor: null, ilegivel: false };
@@ -848,6 +853,58 @@ ${corpo.join("\r\n")}${corpo.length ? "\r\n" : ""}`;
     iniciar();
   }
 
+  // js/src/reconhecer.js
+  function criarResolvedor(produtos = []) {
+    const porCodigo = /* @__PURE__ */ new Map();
+    const repetido = /* @__PURE__ */ new Set();
+    produtos.forEach((p) => {
+      const cod = String(p.ean);
+      if (cod.startsWith("SEM-EAN:")) return;
+      if (porCodigo.has(cod) && porCodigo.get(cod).sku !== p.sku) repetido.add(cod);
+      if (!porCodigo.has(cod)) porCodigo.set(cod, p);
+    });
+    const procurar = (cod) => repetido.has(cod) ? null : porCodigo.get(cod) || null;
+    return (bruto) => {
+      const codigo = limparCodigo(bruto);
+      if (!codigo || porCodigo.size === 0) return null;
+      const exato = procurar(codigo);
+      if (exato) return exato;
+      const achados = variacoesDeCodigo(codigo).map(procurar).filter(Boolean);
+      return achados.length && new Set(achados.map((a) => a.sku)).size === 1 ? achados[0] : null;
+    };
+  }
+  function reconhecerPelaLista(sessoes, produtos, desconhecidos = []) {
+    const resolver = criarResolvedor(produtos);
+    let reconhecidos = 0;
+    const cache = /* @__PURE__ */ new Map();
+    const achar = (codigo) => {
+      if (!cache.has(codigo)) cache.set(codigo, resolver(codigo));
+      return cache.get(codigo);
+    };
+    const saida = sessoes.map((s) => {
+      const sobram = [];
+      const novos = [];
+      (s.desconhecidos || []).forEach((d) => {
+        const p = achar(d.ean);
+        if (!p || !d.qtd) {
+          sobram.push(d);
+          return;
+        }
+        reconhecidos += d.qtd;
+        novos.push({ sku: p.sku, descricao: p.descricao || "", qtd: d.qtd, ean: d.ean });
+      });
+      const vendas = (s.vendas || []).map((v) => {
+        if (!ehDesconhecido(v.chave)) return v;
+        const p = achar(codigoDoDesconhecido(v.chave));
+        return p ? { ...v, chave: p.sku } : v;
+      });
+      if (!novos.length && vendas.every((v, i) => v === (s.vendas || [])[i])) return s;
+      return { ...s, itens: [...s.itens, ...novos], desconhecidos: sobram, vendas };
+    });
+    const restantes = desconhecidos.filter((d) => !achar(d.ean));
+    return { sessoes: saida, desconhecidos: restantes, reconhecidos };
+  }
+
   // js/src/analise.js
   var formatarQtd = (n) => (Number(n) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
   var formatarPct = (n) => `${(Number(n) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
@@ -893,8 +950,20 @@ ${corpo.join("\r\n")}${corpo.length ? "\r\n" : ""}`;
     resumo.unidades = resumo.vendas.reduce((a, l) => a + l.vendido, 0);
     return resumo;
   }
-  function analisar({ sessoes: sessoesBrutas, produtos = [], desconhecidos = [], estoqueManual: estoqueManual2 = null }) {
+  function analisar({ sessoes: sessoesEntrada, produtos = [], desconhecidos: desconhecidosEntrada = [], estoqueManual: estoqueManual2 = null }) {
     const base = mapaBase(produtos);
+    const reconhecido = reconhecerPelaLista(sessoesEntrada, produtos, desconhecidosEntrada);
+    const desconhecidos = reconhecido.desconhecidos;
+    const sessoesBrutas = reconhecido.sessoes.map((s) => ({
+      ...s,
+      itens: s.itens.map((i) => {
+        if (i.valorTotalCusto !== void 0 || !i.sku) return i;
+        const p = base.get(i.sku);
+        const custoUnit = p && p.custo || 0;
+        const vendaUnit = p && p.venda || 0;
+        return { ...i, custoUnit, vendaUnit, valorTotalCusto: Math.round(custoUnit * i.qtd * 100) / 100, valorTotalVenda: Math.round(vendaUnit * i.qtd * 100) / 100 };
+      })
+    }));
     const descontado = aplicarVendas(sessoesBrutas);
     const sessoes = descontado.sessoes;
     const porSku = /* @__PURE__ */ new Map();

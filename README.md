@@ -1,4 +1,4 @@
-# Coleta Bip-a-Bip — Pet's Go (3.1)
+# Coleta Bip-a-Bip — Pet's Go (3.2)
 
 Inventário físico por leitura de código de barras. Funciona sem internet e, quando há internet, soma sozinho as contagens de todos os computadores.
 
@@ -12,6 +12,19 @@ Endereço: https://maubitar.github.io/coleta-bip-a-bip/
 4. **Cada computador da loja**: abrir o mesmo endereço e digitar o código. Só na primeira vez. Não precisa importar CSV.
 
 Se a nuvem estiver fora do ar, o app continua funcionando pelo plano B.
+
+## Novidades da 3.2.0
+
+- **Link único da loja.** No Painel ao vivo, o gestor copia o **link** (ou mostra o **QR**). Quem abre já entra ligado à loja, sem digitar nada. O link e o código valem até o gestor tocar em **Gerar outro código**. Digitar o código na tela inicial continua funcionando.
+- **Começar a contar** é o botão grande da tela inicial: abre a contagem já com o último operador e setor preenchidos.
+- **Pode contar antes da lista chegar.** O que for bipado fica guardado como "aguardando a lista" (aviso amarelo) e o Painel do gestor reconhece sozinho com a lista dele.
+- **Está tudo certo?** (tela inicial): semáforo verde/amarelo/vermelho para internet, nuvem, ligação à loja, lista de produtos, leituras esperando envio e versão do app. Cada item vermelho diz o que fazer.
+- **Painel no celular:** abaixo de 700 px as tabelas viram cartões, com os números grandes no topo (unidades, SKUs, computadores ativos, vendas, % da lista já contada).
+- **Quanto falta:** barra geral e por grupo, bips por minuto de cada computador e previsão simples de término ("calculando…" enquanto não há dados).
+- **Avisos no topo do Painel** (só avisam, com botão **Entendi**; som e vibração opcionais): computador sem bipar há mais de 10 min (ajustável), leituras esperando envio há mais de 5 min, quantidade suspeita (acima de 100 de uma vez, ou o mesmo código mais de 20 vezes em 1 minuto), venda maior que a contagem e grupos ainda sem contagem. **Os avisos só aparecem com o Painel aberto** (o plano gratuito não tem aviso por mensagem).
+- **Atalho "Painel"** ao segurar o ícone do app na tela inicial do celular.
+- Com a aba do Painel escondida, o app para de ouvir a nuvem (economiza o plano gratuito) e volta quando a aba reaparece.
+- Para voltar à versão anterior, veja `VOLTAR_PARA_3.1.0.md`.
 
 ## Passo a passo do balanço
 

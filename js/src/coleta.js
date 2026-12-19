@@ -7,6 +7,7 @@ import {
   identificarVenda, registrarVenda, desfazerUltimaVenda, obterVendasSessao, vendasDaChave, contadoLocal,
 } from './db.js';
 import { uuid, agoraISO, formatarDataHora, nomeDispositivoPadrao, tocarBip, tocarAlerta, tocarVenda, distanciaEdicaoAteUm } from './util.js';
+import { codigoDoLink, ligarPeloLink } from './parearLink.js';
 import { limparCupom, lerQuantidadeVenda, vendasAtivas, aplicarVendas, ehDesconhecido, codigoDoDesconhecido } from './vendas.js';
 import { carregarConsolidadoAutomatico } from './fontes.js';
 import { toast, abrirModal, confirmar } from './ui.js';
@@ -155,7 +156,7 @@ async function popularSessoesAbertas() {
       <div style="flex:2">
         <span class="pill ${s.status}">${s.status}</span>
         <b>${s.setor}</b> — ${s.operador}
-        <div style="color:var(--text-dim);font-size:0.95rem">Início: ${formatarDataHora(s.inicio)}</div>
+        <div style="color:var(--text-dim);font-size:1rem">Início: ${formatarDataHora(s.inicio)}</div>
       </div>
       <button data-continuar="${s.id}" class="primary" style="flex:0 0 auto">Continuar</button>
     </div>
@@ -212,6 +213,7 @@ document.getElementById('btnIniciarSessao').addEventListener('click', async () =
     modoQtdManualPadrao,
   };
   await criarSessao(sessao);
+  await setConfig('ultimaContagem', { operador, setor });
   await entrarNaSessao(sessao.id);
 });
 
@@ -304,6 +306,8 @@ async function carregarIndiceDaBase() {
   ];
 }
 
+// Sem lista de produtos neste computador (ainda): o que for bipado fica "aguardando lista".
+const aguardandoLista = () => indiceEansConhecidos.length === 0;
 const avisarSobreBase = () => renderizarStatusBase([document.getElementById('avisoBaseSessao'), document.getElementById('avisoBaseContagem')], { somenteProblemas: true });
 // A lista de produtos pode chegar do gestor com a tela já aberta.
 window.addEventListener('bip:base', async () => {
@@ -338,13 +342,13 @@ function marcarPainel(estado) {
   const painel = document.getElementById('painelAtual');
   painel.classList.toggle('lido-ok', estado === 'ok');
   painel.classList.toggle('lido-desconhecido', estado === 'desconhecido');
-  document.getElementById('painelStatus').textContent = estado === 'ok' ? 'Produto reconhecido' : estado === 'desconhecido' ? 'Código desconhecido' : '';
+  document.getElementById('painelStatus').textContent = estado === 'ok' ? 'Produto reconhecido' : estado === 'desconhecido' ? (aguardandoLista() ? 'Aguardando a lista de produtos' : 'Código desconhecido') : '';
 }
 
 function atualizarPainelAtual(item) {
   const desconhecido = String(item.chave).startsWith('DESCONHECIDO:');
   document.getElementById('painelEan').textContent = item.ean ? `EAN: ${item.ean}` : '';
-  document.getElementById('painelDescricao').textContent = desconhecido ? 'EAN não cadastrado na base' : (item.descricao || '(sem descrição)');
+  document.getElementById('painelDescricao').textContent = desconhecido ? (aguardandoLista() ? 'Aguardando a lista de produtos: será reconhecido sozinho' : 'EAN não cadastrado na base') : (item.descricao || '(sem descrição)');
   document.getElementById('painelSku').textContent = desconhecido ? `Desconhecido: ${item.chave.replace('DESCONHECIDO:', '')}` : `SKU: ${item.sku}`;
   const qtdEl = document.getElementById('painelQtd');
   qtdEl.textContent = item.qtd;
@@ -428,7 +432,9 @@ async function processarLeitura(eanBruto) {
     if (resultado.viaVariacao) toast('Produto achado pela variação do zero à esquerda do código.', 'aviso');
 
     if (resultado.desconhecido) {
-      toast(`EAN ${ean} não encontrado na base — registrado como desconhecido.`, 'aviso');
+      toast(aguardandoLista()
+        ? `Código ${ean} guardado: a lista de produtos ainda não chegou. Ele é reconhecido sozinho quando ela chegar.`
+        : `EAN ${ean} não encontrado na base — registrado como desconhecido.`, 'aviso');
       const sugestao = buscarSugestaoProximaEan(ean);
       if (sugestao) mostrarSugestao(ean, sugestao, resultado.logId);
       else esconderSugestao();
@@ -827,10 +833,39 @@ document.addEventListener('keydown', (ev) => {
 
 // ---------------- Inicialização ----------------
 
+// Link da loja (coleta.html#loja=CODIGO): liga este computador sozinho e já deixa contar.
+function mostrarAvisoLoja({ tipo, texto, repetir }) {
+  const el = document.getElementById('avisoLoja');
+  el.className = `aviso-base ${tipo === 'ok' || tipo === 'ja' ? 'ok' : tipo === 'erro' ? 'erro' : 'atencao'}`;
+  el.textContent = texto;
+  if (repetir) {
+    const b = document.createElement('button');
+    b.className = 'primary';
+    b.style.marginTop = '0.6em';
+    b.textContent = 'Tentar de novo';
+    b.addEventListener('click', repetir);
+    el.appendChild(document.createElement('br'));
+    el.appendChild(b);
+  }
+}
+
+// Setor e operador: lembra o último usado e já deixa preenchido.
+async function preencherUltimos() {
+  const ultimo = await getConfig('ultimaContagem', null);
+  if (!ultimo) return;
+  const op = document.getElementById('inputOperador');
+  if (!op.value && ultimo.operador) op.value = ultimo.operador;
+  const sel = document.getElementById('selectSetor');
+  if (ultimo.setor && [...sel.options].some((o) => o.value === ultimo.setor)) sel.value = ultimo.setor;
+}
+
 (async () => {
+  const codigoLoja = codigoDoLink();
+  if (codigoLoja) ligarPeloLink(codigoLoja, mostrarAvisoLoja).catch((e) => mostrarAvisoLoja({ tipo: 'erro', texto: e.message }));
   avisarSobreBase();
   await popularSetores();
   await popularOperadores();
+  await preencherUltimos();
   await popularSessoesAbertas();
 
   const params = new URLSearchParams(location.search);

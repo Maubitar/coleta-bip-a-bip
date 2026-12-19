@@ -1,7 +1,7 @@
 // Gerado automaticamente a partir de js/src/painel.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "aaa4da1";
+  var BUILD = "cb2ed77";
 
   // js/src/marca.js
   function colocar(seletor, arquivo) {
@@ -1743,6 +1743,17 @@
   function chaveTexto(valor) {
     return String(valor ?? "").replace(INVISIVEIS, "").normalize("NFD").replace(/[\u0300-\u036F]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
   }
+  function limparCodigo(valor) {
+    let s = String(valor ?? "").replace(INVISIVEIS, "").replace(/\s+/g, "");
+    s = s.replace(/^=(?=")/, "");
+    s = s.replace(/["“”]/g, "").replace(/^['’‘`´]+/, "");
+    return s.toUpperCase();
+  }
+  function variacoesDeCodigo(codigo) {
+    if (/^0\d{12}$/.test(codigo)) return [codigo.slice(1)];
+    if (/^\d{12}$/.test(codigo)) return ["0" + codigo];
+    return [];
+  }
 
   // js/src/vendas.js
   var PREFIXO_DESCONHECIDO = "DESCONHECIDO:";
@@ -2056,6 +2067,21 @@ ${corpo.join("\r\n")}${corpo.length ? "\r\n" : ""}`;
     const p = (n) => String(n).padStart(2, "0");
     return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
   }
+  function tocarBip(sucesso = true) {
+    try {
+      const ctx = tocarBip._ctx || (tocarBip._ctx = new (window.AudioContext || window.webkitAudioContext)());
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = sucesso ? 880 : 220;
+      gain.gain.setValueAtTime(0.15, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(1e-3, ctx.currentTime + 0.12);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.12);
+    } catch (e) {
+    }
+  }
   function baixarArquivo(nome, conteudo, tipo = "text/csv;charset=utf-8") {
     const blob = new Blob(["\uFEFF" + conteudo], { type: tipo });
     const url = URL.createObjectURL(blob);
@@ -2069,6 +2095,58 @@ ${corpo.join("\r\n")}${corpo.length ? "\r\n" : ""}`;
   }
   function escapar(texto2) {
     return String(texto2 ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  // js/src/reconhecer.js
+  function criarResolvedor(produtos2 = []) {
+    const porCodigo = /* @__PURE__ */ new Map();
+    const repetido = /* @__PURE__ */ new Set();
+    produtos2.forEach((p) => {
+      const cod = String(p.ean);
+      if (cod.startsWith("SEM-EAN:")) return;
+      if (porCodigo.has(cod) && porCodigo.get(cod).sku !== p.sku) repetido.add(cod);
+      if (!porCodigo.has(cod)) porCodigo.set(cod, p);
+    });
+    const procurar = (cod) => repetido.has(cod) ? null : porCodigo.get(cod) || null;
+    return (bruto) => {
+      const codigo = limparCodigo(bruto);
+      if (!codigo || porCodigo.size === 0) return null;
+      const exato = procurar(codigo);
+      if (exato) return exato;
+      const achados = variacoesDeCodigo(codigo).map(procurar).filter(Boolean);
+      return achados.length && new Set(achados.map((a) => a.sku)).size === 1 ? achados[0] : null;
+    };
+  }
+  function reconhecerPelaLista(sessoes, produtos2, desconhecidos = []) {
+    const resolver = criarResolvedor(produtos2);
+    let reconhecidos = 0;
+    const cache = /* @__PURE__ */ new Map();
+    const achar = (codigo) => {
+      if (!cache.has(codigo)) cache.set(codigo, resolver(codigo));
+      return cache.get(codigo);
+    };
+    const saida = sessoes.map((s) => {
+      const sobram = [];
+      const novos = [];
+      (s.desconhecidos || []).forEach((d) => {
+        const p = achar(d.ean);
+        if (!p || !d.qtd) {
+          sobram.push(d);
+          return;
+        }
+        reconhecidos += d.qtd;
+        novos.push({ sku: p.sku, descricao: p.descricao || "", qtd: d.qtd, ean: d.ean });
+      });
+      const vendas = (s.vendas || []).map((v) => {
+        if (!ehDesconhecido(v.chave)) return v;
+        const p = achar(codigoDoDesconhecido(v.chave));
+        return p ? { ...v, chave: p.sku } : v;
+      });
+      if (!novos.length && vendas.every((v, i) => v === (s.vendas || [])[i])) return s;
+      return { ...s, itens: [...s.itens, ...novos], desconhecidos: sobram, vendas };
+    });
+    const restantes = desconhecidos.filter((d) => !achar(d.ean));
+    return { sessoes: saida, desconhecidos: restantes, reconhecidos };
   }
 
   // js/src/analise.js
@@ -2104,7 +2182,9 @@ ${corpo.join("\r\n")}${corpo.length ? "\r\n" : ""}`;
     resumo.unidades = resumo.vendas.reduce((a, l) => a + l.vendido, 0);
     return resumo;
   }
-  function resumirVendas(sessoes, produtos2 = [], desconhecidos = []) {
+  function resumirVendas(sessoesEntrada, produtosEntrada = [], desconhecidosEntrada = []) {
+    const { sessoes, desconhecidos } = reconhecerPelaLista(sessoesEntrada, produtosEntrada, desconhecidosEntrada);
+    const produtos2 = produtosEntrada;
     const descontado = aplicarVendas(sessoes);
     const contados = /* @__PURE__ */ new Map();
     desconhecidos.forEach((d) => contados.set(d.ean, (contados.get(d.ean) || 0) + d.qtd));
@@ -2429,6 +2509,182 @@ ${corpo.join("\r\n")}${corpo.length ? "\r\n" : ""}`;
     }
   }
 
+  // js/src/progresso.js
+  function progressoDaLista(produtos2, skusContados) {
+    const porSku = /* @__PURE__ */ new Map();
+    produtos2.forEach((p) => {
+      if (!porSku.has(p.sku)) porSku.set(p.sku, (p.grupoLinha || "").trim() || "Sem grupo");
+    });
+    const grupos = /* @__PURE__ */ new Map();
+    let contados = 0;
+    porSku.forEach((grupo, sku) => {
+      const g = grupos.get(grupo) || { grupo, total: 0, contados: 0 };
+      g.total++;
+      if (skusContados.has(sku)) {
+        g.contados++;
+        contados++;
+      }
+      grupos.set(grupo, g);
+    });
+    const total = porSku.size;
+    const lista = [...grupos.values()].map((g) => ({ ...g, pct: g.total ? g.contados / g.total * 100 : 0 })).sort((a, b) => a.grupo.localeCompare(b.grupo, "pt-BR"));
+    return { total, contados, pct: total ? contados / total * 100 : null, grupos: lista, semContagem: lista.filter((g) => g.contados === 0) };
+  }
+  var JANELA_MS = 6 * 6e4;
+  var MINIMO_RITMO_MS = 2 * 6e4;
+  var MINIMO_PREVISAO_MS = 4 * 6e4;
+  var Ritmo = class {
+    constructor(amostras = []) {
+      this.amostras = amostras;
+    }
+    registrar(t, porAparelho, skus) {
+      const ultima = this.amostras[this.amostras.length - 1];
+      if (ultima && t - ultima.t < 5e3) return;
+      this.amostras.push({ t, porAparelho, skus });
+      const corte = t - 3 * JANELA_MS;
+      while (this.amostras.length > 2 && this.amostras[0].t < corte) this.amostras.shift();
+    }
+    // Amostra mais antiga ainda dentro da janela (em relação à última).
+    _inicio() {
+      const fim = this.amostras[this.amostras.length - 1];
+      if (!fim) return null;
+      return this.amostras.find((a) => fim.t - a.t <= JANELA_MS && a !== fim) || null;
+    }
+    // Bips por minuto de um computador, ou null se ainda não dá para saber.
+    bipsPorMinuto(uid) {
+      const fim = this.amostras[this.amostras.length - 1];
+      const ini = this._inicio();
+      if (!fim || !ini || fim.t - ini.t < MINIMO_RITMO_MS) return null;
+      const antes = ini.porAparelho[uid];
+      const depois = fim.porAparelho[uid];
+      if (antes === void 0 || depois === void 0) return null;
+      return Math.max(depois - antes, 0) / ((fim.t - ini.t) / 6e4);
+    }
+    // Quando acaba, pelo ritmo de produtos NOVOS contados. Devolve { minutos, aprox } ou null.
+    previsao(totalLista, contados) {
+      const fim = this.amostras[this.amostras.length - 1];
+      const ini = this._inicio();
+      if (!fim || !ini || fim.t - ini.t < MINIMO_PREVISAO_MS) return null;
+      const novos = fim.skus - ini.skus;
+      const faltam = totalLista - contados;
+      if (faltam <= 0) return { minutos: 0 };
+      if (novos <= 0) return null;
+      return { minutos: faltam / (novos / ((fim.t - ini.t) / 6e4)) };
+    }
+  };
+
+  // js/src/alertas.js
+  var PADRAO = {
+    minutosParado: 10,
+    // computador sem bipar há mais que isso
+    minutosPendentes: 5,
+    // leituras esperando envio há mais que isso
+    unidadesSuspeitas: 100,
+    // de uma vez, num só produto
+    repeticoesSuspeitas: 20,
+    // o mesmo produto, em 1 minuto
+    janelaMs: 6e4
+  };
+  var Monitor = class {
+    constructor() {
+      this.ultima = /* @__PURE__ */ new Map();
+      this.janela = /* @__PURE__ */ new Map();
+      this.pendentesDesde = /* @__PURE__ */ new Map();
+      this.eventos = /* @__PURE__ */ new Map();
+      this.sessoesVistas = /* @__PURE__ */ new Set();
+      this.primeira = true;
+    }
+    // sessoes: [{ id, dispositivo, setor, itens: [{sku, qtd}] }]; dispositivos: [{ uid, nome, pendentes }]
+    // Devolve os alertas de EVENTO novos desta amostra (quantidade suspeita).
+    amostrar(agora, sessoes, dispositivos, config = PADRAO) {
+      const novos = [];
+      const vistos = /* @__PURE__ */ new Set();
+      sessoes.forEach((s) => s.itens.forEach((i) => {
+        const k = `${s.id}|${i.sku}`;
+        vistos.add(k);
+        const novoNaSessao = !this.primeira && this.sessoesVistas.has(s.id) && !this.ultima.has(k);
+        const antes = novoNaSessao ? 0 : this.ultima.get(k);
+        this.ultima.set(k, i.qtd);
+        const hist = (this.janela.get(k) || (novoNaSessao ? [{ t: agora - 1, qtd: 0 }] : [])).filter((h) => agora - h.t <= config.janelaMs);
+        hist.push({ t: agora, qtd: i.qtd });
+        this.janela.set(k, hist);
+        if (this.primeira || antes === void 0) return;
+        const salto = i.qtd - antes;
+        const nome = `${s.dispositivo || "Computador"} (${s.setor || "sem setor"})`;
+        if (salto >= config.unidadesSuspeitas) {
+          this._evento(novos, `salto|${k}|${agora}`, "quantidade", `${nome}: o produto ${i.sku} subiu ${salto} unidades de uma vez. Confira se não foi engano de digitação.`);
+        }
+        const ganho = i.qtd - hist[0].qtd;
+        if (ganho > config.repeticoesSuspeitas && salto > 0 && salto < config.unidadesSuspeitas) {
+          const chave = `rep|${k}|${Math.floor(agora / config.janelaMs)}`;
+          if (![...this.eventos.keys()].some((c) => c.startsWith(`rep|${k}|`) && agora - this.eventos.get(c).quando < config.janelaMs * 2)) {
+            this._evento(novos, chave, "quantidade", `${nome}: o produto ${i.sku} foi lido ${ganho} vezes em 1 minuto. Confira se o leitor não está repetindo.`);
+          }
+        }
+      }));
+      sessoes.forEach((s) => this.sessoesVistas.add(s.id));
+      [...this.ultima.keys()].forEach((k) => {
+        if (!vistos.has(k)) {
+          this.ultima.delete(k);
+          this.janela.delete(k);
+        }
+      });
+      dispositivos.forEach((d) => {
+        if (d.pendentes > 0) {
+          if (!this.pendentesDesde.has(d.uid)) this.pendentesDesde.set(d.uid, agora);
+        } else this.pendentesDesde.delete(d.uid);
+      });
+      [...this.pendentesDesde.keys()].forEach((u) => {
+        if (!dispositivos.some((d) => d.uid === u)) this.pendentesDesde.delete(u);
+      });
+      this.primeira = false;
+      return novos;
+    }
+    _evento(novos, chave, tipo, texto2) {
+      if (this.eventos.has(chave)) return;
+      const a = { chave, tipo, texto: texto2, nivel: "atencao", quando: Date.now() };
+      this.eventos.set(chave, a);
+      novos.push(a);
+    }
+    // Alertas de ESTADO (valem enquanto a situação durar) + os de evento ainda não dispensados.
+    avaliar({ agora, dispositivos, sessoes, vendasMaiores = [], semContagem = [], haContagem = false, config = PADRAO }) {
+      const lista = [];
+      dispositivos.forEach((d) => {
+        const minhas = sessoes.filter((s) => (s.uid ? s.uid === d.uid : s.dispositivo === d.nome) && s.status !== "finalizada");
+        const ultima = minhas.map((s) => s.ultimaLeitura ? new Date(s.ultimaLeitura).getTime() : 0).sort((a, b) => a - b).pop() || 0;
+        if (minhas.length && ultima && agora - ultima > config.minutosParado * 6e4) {
+          lista.push({ chave: `parado|${d.uid}`, tipo: "parado", nivel: "atencao", texto: `${d.nome} está há ${Math.round((agora - ultima) / 6e4)} min sem bipar. Veja se está tudo bem por lá.` });
+        }
+        const desde = this.pendentesDesde.get(d.uid);
+        if (desde && agora - desde > config.minutosPendentes * 6e4) {
+          lista.push({ chave: `pendente|${d.uid}`, tipo: "pendente", nivel: "atencao", texto: `${d.nome} tem ${d.pendentes} leitura${d.pendentes > 1 ? "s" : ""} esperando envio há mais de ${config.minutosPendentes < 1 ? "alguns segundos" : `${config.minutosPendentes} min`}. Confira a internet dele.` });
+        }
+      });
+      if (vendasMaiores.length) {
+        lista.push({
+          chave: `vendas|${vendasMaiores.map((v) => v.chave).sort().join(",")}`,
+          tipo: "vendas",
+          nivel: "atencao",
+          texto: `${vendasMaiores.length} produto${vendasMaiores.length > 1 ? "s" : ""} com venda maior que a contagem (${vendasMaiores.slice(0, 3).map((v) => v.sku || v.codigo || v.chave).join(", ")}${vendasMaiores.length > 3 ? "…" : ""}). Veja a lista “Vendas maiores que a contagem”.`
+        });
+      }
+      if (haContagem && semContagem.length) {
+        lista.push({
+          chave: `faltando|${semContagem.map((g) => g.grupo).sort().join(",")}`,
+          tipo: "faltando",
+          nivel: "info",
+          texto: `Faltando contar: ${semContagem.slice(0, 6).map((g) => g.grupo).join(", ")}${semContagem.length > 6 ? ` e mais ${semContagem.length - 6}` : ""}.`
+        });
+      }
+      return [...lista, ...this.eventos.values()];
+    }
+  };
+
+  // js/src/parearLink.js
+  function linkDaLoja(codigo, enderecoBase) {
+    return `${enderecoBase}coleta.html#loja=${String(codigo).toUpperCase().replace(/[^A-Z0-9]/g, "")}`;
+  }
+
   // js/src/painel.js
   var SEM_CONTATO_MS = 15e4;
   var PARADO_MS = 5 * 6e4;
@@ -2440,6 +2696,23 @@ ${corpo.join("\r\n")}${corpo.length ? "\r\n" : ""}`;
   var produtos = [];
   var dados = null;
   var codigoDesenhado = "";
+  var CHAVE_CFG = "bipabip_painel_alertas";
+  var CHAVE_RITMO = "bipabip_painel_ritmo";
+  var CHAVE_ENTENDI = "bipabip_painel_entendi";
+  var lerJson = (armazem, chave, padrao) => {
+    try {
+      return JSON.parse(armazem.getItem(chave)) || padrao;
+    } catch (_) {
+      return padrao;
+    }
+  };
+  var cfg = { ...PADRAO, som: false, vibrar: false, ...lerJson(localStorage, CHAVE_CFG, {}) };
+  var monitor = new Monitor();
+  var ritmo = new Ritmo(lerJson(sessionStorage, CHAVE_RITMO, []));
+  var dispensados = new Set(lerJson(sessionStorage, CHAVE_ENTENDI, []));
+  var jaAvisados = /* @__PURE__ */ new Set();
+  var guardarCfg = () => localStorage.setItem(CHAVE_CFG, JSON.stringify({ minutosParado: cfg.minutosParado, minutosPendentes: cfg.minutosPendentes, som: cfg.som, vibrar: cfg.vibrar }));
+  window.__painelMonitor = monitor;
   async function carregarBase() {
     produtos = await obterTodosProdutos();
     base = mapaBase(produtos);
@@ -2463,7 +2736,7 @@ ${corpo.join("\r\n")}${corpo.length ? "\r\n" : ""}`;
   async function atualizar() {
     if (!liberado) return;
     const configurada = !!(nuvem && nuvem.configurada);
-    const logado = configurada && nuvem.gestor.ativo;
+    const logado = configurada && (nuvem.gestor.ativo || nuvem.gestor.pausado);
     $("semNuvem").classList.toggle("hidden", configurada);
     $("cardConta").classList.toggle("hidden", !configurada || logado);
     $("painel").classList.toggle("hidden", !logado);
@@ -2481,7 +2754,8 @@ ${corpo.join("\r\n")}${corpo.length ? "\r\n" : ""}`;
     $("nomeBalanco").textContent = dados.balanco.nome;
     $("infoBalanco").textContent = `Aberto em ${hora(dados.balanco.iniciadoEm)} · última atualização: ${dados.atualizadoEm ? formatarDataHora(dados.atualizadoEm) : "aguardando"}`;
     const agora = Date.now();
-    const sessoes = dados.sessoes;
+    const reconhecido = reconhecerPelaLista(dados.sessoes, produtos, []);
+    const sessoes = reconhecido.sessoes;
     const { descontado, vendas } = resumirVendas(sessoes, produtos, sessoes.flatMap((s) => s.desconhecidos || []));
     const porSku = /* @__PURE__ */ new Map();
     descontado.sessoes.forEach((s) => s.itens.forEach((i) => {
@@ -2497,10 +2771,25 @@ ${corpo.join("\r\n")}${corpo.length ? "\r\n" : ""}`;
     });
     mostrarBlocoVendas([$("blocoVendasPainel")], { vendas });
     $("kUnidades").textContent = formatarQtd(sessoes.reduce((a, s) => a + unidades(s), 0));
-    $("kSkus").textContent = formatarQtd([...porSku.values()].filter((l) => l.contado !== 0).length);
+    const skusContados = new Set([...porSku.values()].filter((l) => l.contado !== 0).map((l) => l.sku));
+    $("kSkus").textContent = formatarQtd(skusContados.size);
+    $("kVendas").textContent = formatarQtd(descontado.registros.length);
+    const progresso = progressoDaLista(produtos, skusContados);
+    $("kPct").textContent = progresso.pct === null ? "—" : `${Math.floor(progresso.pct)}%`;
     const comContato = dados.dispositivos.filter((d) => agora - d.vistoEm < SEM_CONTATO_MS);
     $("kOnline").textContent = `${comContato.length} de ${dados.dispositivos.length}`;
     const avisos = [];
+    const porAparelho = {};
+    dados.dispositivos.forEach((d) => {
+      porAparelho[d.uid] = sessoes.filter((s) => s.uid ? s.uid === d.uid : s.dispositivo === d.nome).reduce((a, s) => a + unidades(s), 0);
+    });
+    ritmo.registrar(agora, porAparelho, skusContados.size);
+    sessionStorage.setItem(CHAVE_RITMO, JSON.stringify(ritmo.amostras));
+    const textoRitmo = (uid) => {
+      const r = ritmo.bipsPorMinuto(uid);
+      return r === null ? "calculando…" : `${r.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} por min`;
+    };
+    const cartoesAparelhos = [];
     $("tAparelhos").innerHTML = dados.dispositivos.slice().sort((a, b) => a.nome.localeCompare(b.nome)).map((d) => {
       const minhas = sessoes.filter((s) => s.uid ? s.uid === d.uid : s.dispositivo === d.nome);
       const skus = new Set(minhas.flatMap((s) => s.itens.map((i) => i.sku)));
@@ -2520,29 +2809,106 @@ ${corpo.join("\r\n")}${corpo.length ? "\r\n" : ""}`;
         classe = "ok";
       }
       if (!online && aberta) avisos.push(`${d.nome} está sem contato com contagem aberta: pode haver leituras que ainda não chegaram.`);
-      return `<tr><td><b>${escapar(d.nome)}</b></td><td>${escapar(d.setor || "—")}</td><td>${escapar(d.operador || "—")}</td><td>${skus.size}</td><td>${formatarQtd(minhas.reduce((a, s) => a + unidades(s), 0))}</td><td>${hora(ultima)}</td><td><span class="situacao ${classe}">${situacao}</span></td><td><button class="ghost" data-remover="${escapar(d.uid)}" data-nome="${escapar(d.nome)}">Remover</button></td></tr>`;
-    }).join("") || '<tr><td colspan="8">Nenhum computador ligado ainda. Use o código abaixo.</td></tr>';
+      const total = minhas.reduce((a, s) => a + unidades(s), 0);
+      cartoesAparelhos.push(`<div class="cartao-item"><div class="cartao-topo"><b>${escapar(d.nome)}</b><span class="situacao ${classe}">${situacao}</span></div>
+      <div class="cartao-grande">${formatarQtd(total)}<small> unidades</small></div>
+      <div class="cartao-linhas"><span>${escapar(d.setor || "—")} · ${escapar(d.operador || "—")}</span><span>${skus.size} produtos · ${textoRitmo(d.uid)}</span><span>Última leitura: ${hora(ultima)}</span></div>
+      <button class="ghost" data-remover="${escapar(d.uid)}" data-nome="${escapar(d.nome)}">Remover</button></div>`);
+      return `<tr><td><b>${escapar(d.nome)}</b></td><td>${escapar(d.setor || "—")}</td><td>${escapar(d.operador || "—")}</td><td>${skus.size}</td><td>${formatarQtd(total)}</td><td>${textoRitmo(d.uid)}</td><td>${hora(ultima)}</td><td><span class="situacao ${classe}">${situacao}</span></td><td><button class="ghost" data-remover="${escapar(d.uid)}" data-nome="${escapar(d.nome)}">Remover</button></td></tr>`;
+    }).join("") || '<tr><td colspan="9">Nenhum computador ligado ainda. Use o link abaixo.</td></tr>';
+    $("cartoesAparelhos").innerHTML = cartoesAparelhos.join("") || '<p class="nota">Nenhum computador ligado ainda. Use o link abaixo.</p>';
     document.querySelectorAll("[data-remover]").forEach((b) => b.addEventListener("click", async () => {
       if (!await confirmar(`Remover ${b.dataset.nome}? Ele para de enviar até ser ligado de novo. O que já chegou continua na soma.`)) return;
       await nuvem.removerAparelho(b.dataset.remover).catch(() => toast("Não foi possível remover agora.", "erro"));
     }));
+    $("cartoesSessoes").innerHTML = sessoes.map((s) => `<div class="cartao-item"><div class="cartao-topo"><b>${escapar(s.setor)}</b><span>${escapar(s.status)}${s.fonte === "zip" ? " (.zip)" : ""}</span></div>
+    <div class="cartao-grande">${formatarQtd(unidades(s))}<small> unidades</small></div>
+    <div class="cartao-linhas"><span>${escapar(s.operador)} · ${escapar(s.dispositivo)}</span><span>${s.itens.length} produtos · última leitura ${hora(s.ultimaLeitura || s.fim)}</span></div></div>`).join("") || '<p class="nota">Nenhuma sessão neste balanço ainda.</p>';
     $("tSessoes").innerHTML = sessoes.map((s) => `<tr><td>${escapar(s.setor)}</td><td>${escapar(s.operador)}</td><td>${escapar(s.dispositivo)}</td><td>${escapar(s.status)}${s.fonte === "zip" ? " (.zip)" : ""}</td><td>${s.itens.length}</td><td>${formatarQtd(unidades(s))}</td><td>${hora(s.ultimaLeitura || s.fim)}</td></tr>`).join("") || '<tr><td colspan="7">Nenhuma sessão neste balanço ainda.</td></tr>';
     const termo = chaveTexto($("buscaConsolidado").value);
     const linhas = [...porSku.values()].map((l) => ({ ...l, nome: (base.get(l.sku) || {}).descricao || "" })).filter((l) => !termo || chaveTexto(l.sku).includes(termo) || chaveTexto(l.nome).includes(termo)).sort((a, b) => a.sku.localeCompare(b.sku, "pt-BR", { numeric: true }));
     $("tConsolidado").innerHTML = linhas.slice(0, MAX_LINHAS).map((l) => `<tr><td>${escapar(l.sku)}</td><td>${escapar(l.nome)}</td><td>${formatarQtd(l.contado)}</td><td>${l.vendido ? formatarQtd(l.vendido) : "—"}</td><td><b>${formatarQtd(l.total)}</b></td><td>${escapar(textoSetores(l.origem))}</td></tr>`).join("") || '<tr><td colspan="6">Nada contado ainda.</td></tr>';
+    $("cartoesProdutos").innerHTML = linhas.slice(0, MAX_LINHAS).map((l) => `<div class="cartao-item"><div class="cartao-topo"><b>${escapar(l.nome || l.sku)}</b><span>SKU ${escapar(l.sku)}</span></div>
+    <div class="cartao-grande">${formatarQtd(l.total)}<small> valem (Final)</small></div>
+    <div class="cartao-linhas"><span>Contado ${formatarQtd(l.contado)}${l.vendido ? ` · Vendido ${formatarQtd(l.vendido)}` : ""}</span><span>${escapar(textoSetores(l.origem))}</span></div></div>`).join("") || '<p class="nota">Nada contado ainda.</p>';
     $("notaConsolidado").textContent = linhas.length > MAX_LINHAS ? `Mostrando ${MAX_LINHAS} de ${linhas.length}. Use a busca; a lista completa sai no Dashboard.` : "";
+    desenharProgresso(progresso, agora);
+    desenharAlertas(agora, { sessoes, dispositivos: dados.dispositivos, vendas, progresso, haContagem: skusContados.size > 0 });
     avisos.push(...avisosContagem(sessoes, produtos));
     if (!base.size) avisos.unshift("Este computador não tem a base do Onepet: importe em Configurações para a lista ser enviada aos outros e para ver valores.");
     if (nuvem.gestor.erro) avisos.unshift(nuvem.gestor.erro);
     $("avisosPainel").innerHTML = avisos.length ? `<div class="aviso-base atencao">Vale conferir:<small>${avisos.map(escapar).join("<br>")}</small></div>` : "";
+  }
+  function desenharProgresso(progresso, agora) {
+    const barra = $("barraGeral");
+    if (progresso.pct === null) {
+      $("barraGeralCheia").style.width = "0%";
+      $("textoProgresso").textContent = "Este computador ainda não tem a lista de produtos (importe o CSV do Onepet em Configurações).";
+      $("textoPrevisao").textContent = "Previsão de término: calculando…";
+      $("barrasGrupos").innerHTML = "";
+      return;
+    }
+    barra.setAttribute("aria-valuenow", String(Math.floor(progresso.pct)));
+    $("barraGeralCheia").style.width = `${progresso.pct}%`;
+    $("textoProgresso").innerHTML = `<b>${Math.floor(progresso.pct)}%</b> da lista já foi contada: ${formatarQtd(progresso.contados)} de ${formatarQtd(progresso.total)} produtos.`;
+    const prev = ritmo.previsao(progresso.total, progresso.contados);
+    if (!prev) $("textoPrevisao").textContent = "Previsão de término: calculando… (precisa de uns 4 minutos de contagem com o Painel aberto)";
+    else if (prev.minutos === 0) $("textoPrevisao").textContent = "Previsão de término: a lista toda já foi contada.";
+    else {
+      const fim = new Date(agora + prev.minutos * 6e4);
+      $("textoPrevisao").textContent = `Previsão de término: por volta de ${fim.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })} (conta simples, pelo ritmo de produtos novos nos últimos minutos).`;
+    }
+    $("barrasGrupos").innerHTML = progresso.grupos.map((g) => `<div class="grupo-barra"><div class="grupo-topo"><span>${escapar(g.grupo)}</span><b>${Math.floor(g.pct)}%</b></div>
+    <div class="barra pequena"><div class="barra-cheia" style="width:${g.pct}%"></div></div></div>`).join("");
+  }
+  function desenharAlertas(agora, { sessoes, dispositivos, vendas, progresso, haContagem }) {
+    monitor.amostrar(agora, sessoes, dispositivos, cfg);
+    const todos = monitor.avaliar({
+      agora,
+      dispositivos,
+      sessoes,
+      vendasMaiores: vendas.maiores || [],
+      semContagem: progresso.pct === null ? [] : progresso.semContagem,
+      haContagem,
+      config: cfg
+    });
+    const ativos = new Set(todos.map((a) => a.chave));
+    [...dispensados].forEach((c) => {
+      if (!ativos.has(c)) dispensados.delete(c);
+    });
+    [...jaAvisados].forEach((c) => {
+      if (!ativos.has(c)) jaAvisados.delete(c);
+    });
+    const visiveis = todos.filter((a) => !dispensados.has(a.chave));
+    const novos = visiveis.filter((a) => !jaAvisados.has(a.chave));
+    novos.forEach((a) => jaAvisados.add(a.chave));
+    if (novos.length) {
+      if (cfg.som) {
+        try {
+          tocarBip(false);
+        } catch (_) {
+        }
+      }
+      if (cfg.vibrar && navigator.vibrate) navigator.vibrate([250, 120, 250]);
+    }
+    $("alertasPainel").innerHTML = visiveis.length ? `<div class="aviso-base atencao caixa-alertas" role="alert"><div class="alertas-titulo">${visiveis.length === 1 ? "1 aviso" : `${visiveis.length} avisos`}</div>${visiveis.map((a) => `<div class="alerta-linha" data-tipo="${escapar(a.tipo)}"><span>${escapar(a.texto)}</span><button class="ghost" data-entendi="${escapar(a.chave)}">Entendi</button></div>`).join("")}</div>` : "";
+    document.querySelectorAll("[data-entendi]").forEach((b) => b.addEventListener("click", () => {
+      const chave = b.dataset.entendi;
+      dispensados.add(chave);
+      monitor.eventos.delete(chave);
+      sessionStorage.setItem(CHAVE_ENTENDI, JSON.stringify([...dispensados]));
+      atualizar();
+    }));
   }
   function desenharCodigo(codigo) {
     if (!codigo || codigo === codigoDesenhado) return;
     codigoDesenhado = codigo;
     $("codigoPareamento").textContent = `${codigo.slice(0, 4)}-${codigo.slice(4)}`;
     const endereco = location.protocol === "file:" ? URL_PUBLICADA : new URL("./", location.href).href;
+    const link = linkDaLoja(codigo, endereco);
+    $("linkLoja").value = link;
     const qr = qrcode_default(0, "M");
-    qr.addData(`${endereco}index.html#parear=${codigo}`);
+    qr.addData(link);
     qr.make();
     $("qrPareamento").innerHTML = qr.createSvgTag({ cellSize: 5, margin: 8, scalable: true });
   }
@@ -2592,6 +2958,41 @@ ${corpo.join("\r\n")}${corpo.length ? "\r\n" : ""}`;
   });
   $("btnPublicarMesmoAssim").addEventListener("click", () => nuvem.publicarBase({ forcar: true }).catch(() => toast("Não foi possível enviar agora.", "erro")));
   $("buscaConsolidado").addEventListener("input", () => atualizar());
+  $("cfgParado").value = cfg.minutosParado;
+  $("cfgSom").checked = !!cfg.som;
+  $("cfgVibrar").checked = !!cfg.vibrar;
+  $("cfgParado").addEventListener("change", () => {
+    const n = Math.round(Number($("cfgParado").value));
+    cfg.minutosParado = n >= 1 && n <= 120 ? n : PADRAO.minutosParado;
+    $("cfgParado").value = cfg.minutosParado;
+    guardarCfg();
+    atualizar();
+  });
+  $("cfgSom").addEventListener("change", () => {
+    cfg.som = $("cfgSom").checked;
+    guardarCfg();
+    if (cfg.som) {
+      try {
+        tocarBip(true);
+      } catch (_) {
+      }
+    }
+  });
+  $("cfgVibrar").addEventListener("change", () => {
+    cfg.vibrar = $("cfgVibrar").checked;
+    guardarCfg();
+    if (cfg.vibrar && navigator.vibrate) navigator.vibrate(200);
+  });
+  $("btnCopiarLink").addEventListener("click", async () => {
+    const campo = $("linkLoja");
+    try {
+      await navigator.clipboard.writeText(campo.value);
+      toast("Link copiado. Cole numa mensagem para quem vai contar.", "");
+    } catch (_) {
+      campo.select();
+      toast("Selecionei o link: use Ctrl+C para copiar.", "");
+    }
+  });
   var agendado = null;
   var agendar = () => {
     clearTimeout(agendado);
@@ -2602,5 +3003,7 @@ ${corpo.join("\r\n")}${corpo.length ? "\r\n" : ""}`;
     await carregarBase();
     agendar();
   });
-  setInterval(atualizar, 15e3);
+  setInterval(() => {
+    if (!document.hidden) atualizar();
+  }, 15e3);
 })();

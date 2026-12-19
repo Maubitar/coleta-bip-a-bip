@@ -8,7 +8,7 @@ Faça com internet, pelo endereço https://maubitar.github.io/coleta-bip-a-bip/
 
 | # | O que fazer | O que deve aparecer |
 | --- | --- | --- |
-| 1 | No **seu** computador, abra o endereço. Entre em **Configurações** e importe o CSV do Onepet de hoje (pede a senha do Gerente). | No rodapé da tela inicial, **Versão 3.1.0**. Depois de importar, o resumo com o total de produtos. |
+| 1 | No **seu** computador, abra o endereço. Entre em **Configurações** e importe o CSV do Onepet de hoje (pede a senha do Gerente). | No rodapé da tela inicial, **Versão 3.2.0**. Depois de importar, o resumo com o total de produtos. |
 | 2 | Volte ao início, abra **Painel ao vivo (gestor)**, digite a senha do Gerente e, no quadro **Entrar na conta do gestor**, o seu e-mail e a senha da conta. Se perguntar sobre contagens antigas deste computador, marque só as deste balanço. | Aviso **Computador ligado ao balanço**, o nome do balanço e um **código** de 8 letras e números. |
 | 3 | No mesmo painel, role até **Lista de produtos dos computadores da loja** e espere. | **Enviada: N produtos**, com data e hora. N é o mesmo total do passo 1. |
 | 4 | Em **um** computador da loja, abra o mesmo endereço e, em **Ligar este computador ao balanço**, digite o código. Depois abra **Contagem**, escreva um nome de teste, escolha o setor e bipe 3 produtos. | No alto da tela, **Sincronizado**. O produto aparece pelo nome, sem ter importado CSV, e **sem nenhum valor em R$**. |
@@ -29,6 +29,8 @@ O balanço roda com a loja aberta. Quando um item **que já foi contado** é ven
 5. Errou? `Backspace` (ou **Desfazer venda**) desfaz a última venda.
 6. Terminou o cupom: `F8` volta para a contagem normal.
 7. O gestor confere no **Painel ao vivo** e no **Dashboard**: por produto aparecem **Contado**, **Vendido** e **Final** (Final = Contado − Vendido, somando todos os computadores). O **Final** é o número que vale e entra na Prioridade de Ajuste. Se vendeu mais do que contou, o Final fica 0 e o produto vai para a lista **Vendas maiores que a contagem**, para conferir.
+
+**Ligar os computadores da loja (3.2.0):** no **Painel ao vivo**, role até **Ligar um computador da loja**. Toque em **Copiar link** e mande o link pelo WhatsApp, ou deixe o **QR** na tela para o celular ler. Quem abrir já entra ligado e pode contar na hora (a lista de produtos chega sozinha). Para trocar o link, toque em **Gerar outro código**. Não é preciso mexer nas regras do Firestore na 3.2.0.
 
 ## Duas senhas diferentes
 

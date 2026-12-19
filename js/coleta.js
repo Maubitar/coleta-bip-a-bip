@@ -1,7 +1,7 @@
 // Gerado automaticamente a partir de js/src/coleta.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "aaa4da1";
+  var BUILD = "cb2ed77";
 
   // js/src/marca.js
   function colocar(seletor, arquivo) {
@@ -649,6 +649,9 @@
     } catch (e) {
     }
   }
+  function escapar(texto) {
+    return String(texto ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
   function distanciaEdicaoAteUm(a, b) {
     if (a === b) return true;
     const la = a.length;
@@ -680,6 +683,142 @@
       }
     }
     return true;
+  }
+
+  // js/src/ui.js
+  function toast(mensagem, tipo = "") {
+    const container = document.getElementById("toastContainer") || document.body;
+    const el = document.createElement("div");
+    el.className = "toast" + (tipo ? " " + tipo : "");
+    el.textContent = mensagem;
+    container.appendChild(el);
+    requestAnimationFrame(() => el.classList.add("show"));
+    setTimeout(() => {
+      el.classList.remove("show");
+      setTimeout(() => el.remove(), 250);
+    }, 2600);
+  }
+  function abrirModal(htmlConteudo, { onAbrir } = {}) {
+    return new Promise((resolve) => {
+      const overlay = document.createElement("div");
+      overlay.className = "modal-overlay";
+      overlay.innerHTML = `<div class="modal-box">${htmlConteudo}</div>`;
+      document.body.appendChild(overlay);
+      function fechar(valor) {
+        overlay.remove();
+        document.removeEventListener("keydown", onEsc, true);
+        resolve(valor);
+      }
+      function onEsc(ev) {
+        if (ev.key === "Escape") {
+          ev.preventDefault();
+          fechar(null);
+        }
+      }
+      document.addEventListener("keydown", onEsc, true);
+      overlay.addEventListener("click", (ev) => {
+        if (ev.target === overlay) fechar(null);
+      });
+      if (onAbrir) onAbrir(overlay, fechar);
+    });
+  }
+  function confirmar(mensagem) {
+    return new Promise((resolve) => {
+      abrirModal(`
+      <h3>${mensagem}</h3>
+      <div class="row" style="margin-top:1em">
+        <button data-acao="nao" class="ghost">Cancelar</button>
+        <button data-acao="sim" class="danger">Confirmar</button>
+      </div>
+    `, {
+        onAbrir(overlay, fechar) {
+          overlay.querySelector('[data-acao="sim"]').addEventListener("click", () => fechar(true));
+          overlay.querySelector('[data-acao="nao"]').addEventListener("click", () => fechar(false));
+        }
+      }).then(resolve);
+    });
+  }
+
+  // js/src/parearTela.js
+  function perguntarSessoesAntigas(sessoes) {
+    return abrirModal(`
+    <h3>Este computador já tem contagens</h3>
+    <p>Marque as que são <b>deste balanço</b>. As desmarcadas ficam guardadas aqui, mas não entram na soma.</p>
+    ${sessoes.map((s) => `<label class="opcao"><input type="checkbox" data-id="${escapar(s.id)}" checked>
+      <span><b>${escapar(s.setor)}</b> — ${escapar(s.operador)} · ${formatarDataHora(s.inicio)} · ${escapar(s.status)}</span></label>`).join("")}
+    <div class="row" style="margin-top:1em">
+      <button data-acao="nao" class="ghost">Cancelar</button>
+      <button data-acao="sim" class="primary">Continuar</button>
+    </div>
+  `, {
+      onAbrir(overlay, fechar) {
+        overlay.querySelector('[data-acao="sim"]').addEventListener("click", () => fechar([...overlay.querySelectorAll("[data-id]")].filter((c) => !c.checked).map((c) => c.dataset.id)));
+        overlay.querySelector('[data-acao="nao"]').addEventListener("click", () => fechar(null));
+      }
+    });
+  }
+  function perguntarBase() {
+    return abrirModal(`
+    <h3>Este computador tem a base com preços</h3>
+    <p>Computador de loja recebe a lista <b>sem preços</b> do gestor. Só o computador do gestor deve guardar custo e venda.</p>
+    <div class="row" style="margin-top:1em">
+      <button data-acao="loja" class="primary">É computador da loja (tirar os preços daqui)</button>
+      <button data-acao="gestor" class="ghost">É o computador do gestor (manter)</button>
+    </div>
+  `, {
+      onAbrir(overlay, fechar) {
+        overlay.querySelector('[data-acao="loja"]').addEventListener("click", () => fechar("loja"));
+        overlay.querySelector('[data-acao="gestor"]').addEventListener("click", () => fechar("gestor"));
+      }
+    });
+  }
+  async function ligarComputador(codigo, { ehGestor = false } = {}) {
+    const nuvem = window.BipNuvem;
+    const antigas = await nuvem.sessoesSemBalanco();
+    let deixarDeFora = [];
+    if (antigas.length) {
+      deixarDeFora = await perguntarSessoesAntigas(antigas);
+      if (!deixarDeFora) return false;
+    }
+    let manterBase = ehGestor;
+    if (!ehGestor && (await obterTodosProdutos()).some((p) => p.custo > 0)) {
+      const escolha = await perguntarBase();
+      if (!escolha) return false;
+      manterBase = escolha === "gestor";
+    }
+    try {
+      await nuvem.parear(codigo, { deixarDeFora, manterBase });
+      toast("Computador ligado ao balanço.", "");
+      return true;
+    } catch (e) {
+      toast(e.message, "erro");
+      return false;
+    }
+  }
+
+  // js/src/parearLink.js
+  function codigoDoLink() {
+    const params = new URLSearchParams(location.hash.slice(1));
+    const codigo = params.get("loja") || params.get("parear") || "";
+    if (params.has("loja") || params.has("parear")) history.replaceState(null, "", location.pathname + location.search);
+    return codigo.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  }
+  async function ligarPeloLink(codigo, avisar2) {
+    const nuvem = window.BipNuvem;
+    if (!codigo) return;
+    if (!nuvem || !nuvem.configurada) {
+      avisar2({ tipo: "erro", texto: "A nuvem ainda não foi configurada neste app. Avise o gestor." });
+      return;
+    }
+    await nuvem.pronto;
+    if (nuvem.situacao.aparelho) {
+      avisar2({ tipo: "ja", texto: "Este computador já está ligado à loja. Pode contar." });
+      return;
+    }
+    avisar2({ tipo: "ligando", texto: "Ligando este computador à loja…" });
+    const ok = await ligarComputador(codigo);
+    if (ok) avisar2({ tipo: "ok", texto: "Computador ligado à loja. Pode começar a contar: a lista de produtos chega sozinha." });
+    else avisar2({ tipo: "erro", texto: "Não consegui ligar. Confira a internet e peça ao gestor um link ou código novo.", repetir: () => ligarPeloLink(codigo, avisar2) });
   }
 
   // js/src/fontes.js
@@ -748,60 +887,6 @@
     if (!c) return null;
     const sessoes = c.sessoes.map((s) => ({ ...s, desconhecidos: s.desconhecidos || [], vendas: s.vendas || [], itens: s.itens.map((i) => ({ sku: i.sku, qtd: i.qtd })) }));
     return { ...c, sessoes, estoqueManual: c.estoqueManual ? new Map(c.estoqueManual) : null };
-  }
-
-  // js/src/ui.js
-  function toast(mensagem, tipo = "") {
-    const container = document.getElementById("toastContainer") || document.body;
-    const el = document.createElement("div");
-    el.className = "toast" + (tipo ? " " + tipo : "");
-    el.textContent = mensagem;
-    container.appendChild(el);
-    requestAnimationFrame(() => el.classList.add("show"));
-    setTimeout(() => {
-      el.classList.remove("show");
-      setTimeout(() => el.remove(), 250);
-    }, 2600);
-  }
-  function abrirModal(htmlConteudo, { onAbrir } = {}) {
-    return new Promise((resolve) => {
-      const overlay = document.createElement("div");
-      overlay.className = "modal-overlay";
-      overlay.innerHTML = `<div class="modal-box">${htmlConteudo}</div>`;
-      document.body.appendChild(overlay);
-      function fechar(valor) {
-        overlay.remove();
-        document.removeEventListener("keydown", onEsc, true);
-        resolve(valor);
-      }
-      function onEsc(ev) {
-        if (ev.key === "Escape") {
-          ev.preventDefault();
-          fechar(null);
-        }
-      }
-      document.addEventListener("keydown", onEsc, true);
-      overlay.addEventListener("click", (ev) => {
-        if (ev.target === overlay) fechar(null);
-      });
-      if (onAbrir) onAbrir(overlay, fechar);
-    });
-  }
-  function confirmar(mensagem) {
-    return new Promise((resolve) => {
-      abrirModal(`
-      <h3>${mensagem}</h3>
-      <div class="row" style="margin-top:1em">
-        <button data-acao="nao" class="ghost">Cancelar</button>
-        <button data-acao="sim" class="danger">Confirmar</button>
-      </div>
-    `, {
-        onAbrir(overlay, fechar) {
-          overlay.querySelector('[data-acao="sim"]').addEventListener("click", () => fechar(true));
-          overlay.querySelector('[data-acao="nao"]').addEventListener("click", () => fechar(false));
-        }
-      }).then(resolve);
-    });
   }
 
   // js/src/csv.js
@@ -1126,7 +1211,7 @@
       <div style="flex:2">
         <span class="pill ${s.status}">${s.status}</span>
         <b>${s.setor}</b> — ${s.operador}
-        <div style="color:var(--text-dim);font-size:0.95rem">Início: ${formatarDataHora(s.inicio)}</div>
+        <div style="color:var(--text-dim);font-size:1rem">Início: ${formatarDataHora(s.inicio)}</div>
       </div>
       <button data-continuar="${s.id}" class="primary" style="flex:0 0 auto">Continuar</button>
     </div>
@@ -1192,6 +1277,7 @@
       modoQtdManualPadrao
     };
     await criarSessao(sessao);
+    await setConfig("ultimaContagem", { operador, setor });
     await entrarNaSessao(sessao.id);
   });
   async function entrarNaSessao(sessaoId) {
@@ -1273,6 +1359,7 @@
       ...correcoes.map((c) => ({ ean: c.ean, sku: c.sku, descricao: c.descricao }))
     ];
   }
+  var aguardandoLista = () => indiceEansConhecidos.length === 0;
   var avisarSobreBase = () => renderizarStatusBase([document.getElementById("avisoBaseSessao"), document.getElementById("avisoBaseContagem")], { somenteProblemas: true });
   window.addEventListener("bip:base", async () => {
     await carregarIndiceDaBase();
@@ -1300,12 +1387,12 @@
     const painel = document.getElementById("painelAtual");
     painel.classList.toggle("lido-ok", estado === "ok");
     painel.classList.toggle("lido-desconhecido", estado === "desconhecido");
-    document.getElementById("painelStatus").textContent = estado === "ok" ? "Produto reconhecido" : estado === "desconhecido" ? "Código desconhecido" : "";
+    document.getElementById("painelStatus").textContent = estado === "ok" ? "Produto reconhecido" : estado === "desconhecido" ? aguardandoLista() ? "Aguardando a lista de produtos" : "Código desconhecido" : "";
   }
   function atualizarPainelAtual(item) {
     const desconhecido = String(item.chave).startsWith("DESCONHECIDO:");
     document.getElementById("painelEan").textContent = item.ean ? `EAN: ${item.ean}` : "";
-    document.getElementById("painelDescricao").textContent = desconhecido ? "EAN não cadastrado na base" : item.descricao || "(sem descrição)";
+    document.getElementById("painelDescricao").textContent = desconhecido ? aguardandoLista() ? "Aguardando a lista de produtos: será reconhecido sozinho" : "EAN não cadastrado na base" : item.descricao || "(sem descrição)";
     document.getElementById("painelSku").textContent = desconhecido ? `Desconhecido: ${item.chave.replace("DESCONHECIDO:", "")}` : `SKU: ${item.sku}`;
     const qtdEl = document.getElementById("painelQtd");
     qtdEl.textContent = item.qtd;
@@ -1376,7 +1463,7 @@
       verificarRepeticaoAnormal(ean);
       if (resultado.viaVariacao) toast("Produto achado pela variação do zero à esquerda do código.", "aviso");
       if (resultado.desconhecido) {
-        toast(`EAN ${ean} não encontrado na base — registrado como desconhecido.`, "aviso");
+        toast(aguardandoLista() ? `Código ${ean} guardado: a lista de produtos ainda não chegou. Ele é reconhecido sozinho quando ela chegar.` : `EAN ${ean} não encontrado na base — registrado como desconhecido.`, "aviso");
         const sugestao = buscarSugestaoProximaEan(ean);
         if (sugestao) mostrarSugestao(ean, sugestao, resultado.logId);
         else esconderSugestao();
@@ -1786,10 +1873,35 @@
       cancelarVendaPendente();
     }
   });
+  function mostrarAvisoLoja({ tipo, texto, repetir }) {
+    const el = document.getElementById("avisoLoja");
+    el.className = `aviso-base ${tipo === "ok" || tipo === "ja" ? "ok" : tipo === "erro" ? "erro" : "atencao"}`;
+    el.textContent = texto;
+    if (repetir) {
+      const b = document.createElement("button");
+      b.className = "primary";
+      b.style.marginTop = "0.6em";
+      b.textContent = "Tentar de novo";
+      b.addEventListener("click", repetir);
+      el.appendChild(document.createElement("br"));
+      el.appendChild(b);
+    }
+  }
+  async function preencherUltimos() {
+    const ultimo = await getConfig("ultimaContagem", null);
+    if (!ultimo) return;
+    const op = document.getElementById("inputOperador");
+    if (!op.value && ultimo.operador) op.value = ultimo.operador;
+    const sel = document.getElementById("selectSetor");
+    if (ultimo.setor && [...sel.options].some((o) => o.value === ultimo.setor)) sel.value = ultimo.setor;
+  }
   (async () => {
+    const codigoLoja = codigoDoLink();
+    if (codigoLoja) ligarPeloLink(codigoLoja, mostrarAvisoLoja).catch((e) => mostrarAvisoLoja({ tipo: "erro", texto: e.message }));
     avisarSobreBase();
     await popularSetores();
     await popularOperadores();
+    await preencherUltimos();
     await popularSessoesAbertas();
     const params = new URLSearchParams(location.search);
     const sessaoParam = params.get("sessao");

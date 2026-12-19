@@ -49,44 +49,70 @@
   </div>
 
   <div id="painel" class="hidden">
+    <div id="alertasPainel" aria-live="polite"></div>
     <div id="avisosPainel"></div>
 
     <div class="card">
       <h2 id="nomeBalanco">Balanço</h2>
       <p class="nota" id="infoBalanco"></p>
-      <div class="kpis tres">
+      <div class="kpis cinco">
         <div class="card kpi principal"><div class="rotulo">Unidades contadas</div><div class="valor-principal" id="kUnidades">0</div></div>
         <div class="card kpi"><div class="rotulo">SKUs diferentes</div><div class="valor-principal" id="kSkus">0</div></div>
-        <div class="card kpi"><div class="rotulo">Computadores com contato</div><div class="valor-principal" id="kOnline">0</div></div>
+        <div class="card kpi"><div class="rotulo">Computadores ativos</div><div class="valor-principal" id="kOnline">0</div></div>
+        <div class="card kpi"><div class="rotulo">Vendas registradas</div><div class="valor-principal" id="kVendas">0</div></div>
+        <div class="card kpi"><div class="rotulo">Lista já contada</div><div class="valor-principal" id="kPct">—</div></div>
       </div>
       <div id="blocoVendasPainel" style="margin-top:0.8em"></div>
       <a href="dashboard.html" class="btn primary"><i class="ic ic-dinheiro" aria-hidden="true"></i>Ver valores no Dashboard</a>
     </div>
 
+    <div class="card" id="cardProgresso">
+      <h2>Quanto falta</h2>
+      <div class="barra" role="progressbar" aria-valuemin="0" aria-valuemax="100" id="barraGeral"><div class="barra-cheia" id="barraGeralCheia"></div></div>
+      <p id="textoProgresso" class="grande-texto">Calculando…</p>
+      <p id="textoPrevisao" class="nota">Previsão de término: calculando…</p>
+      <div id="barrasGrupos"></div>
+    </div>
+
+    <div class="card so-tabela-so-cartao" id="cardAlertasConfig">
+      <h3>Avisos do Painel</h3>
+      <p class="nota">Os avisos só aparecem com o Painel aberto (o plano gratuito não tem aviso por mensagem). Eles só avisam: nada é bloqueado.</p>
+      <div class="row">
+        <div class="field"><label for="cfgParado">Avisar quando um computador ficar sem bipar por (minutos)</label><input type="number" id="cfgParado" min="1" max="120" value="10" inputmode="numeric"></div>
+        <label class="opcao"><input type="checkbox" id="cfgSom"> <span>Tocar um som quando aparecer aviso novo</span></label>
+        <label class="opcao"><input type="checkbox" id="cfgVibrar"> <span>Vibrar o celular quando aparecer aviso novo</span></label>
+      </div>
+    </div>
+
     <div class="card">
       <h2>Computadores</h2>
-      <div class="tabela-scroll"><table class="c4 c5"><thead><tr><th>Computador</th><th>Setor</th><th>Operador</th><th>SKUs</th><th>Unidades</th><th>Última leitura</th><th>Situação</th><th></th></tr></thead><tbody id="tAparelhos"></tbody></table></div>
+      <div class="so-celular" id="cartoesAparelhos"></div>
+      <div class="tabela-scroll so-tabela"><table class="c4 c5"><thead><tr><th>Computador</th><th>Setor</th><th>Operador</th><th>SKUs</th><th>Unidades</th><th>Ritmo</th><th>Última leitura</th><th>Situação</th><th></th></tr></thead><tbody id="tAparelhos"></tbody></table></div>
     </div>
 
     <div class="card">
       <h2>Sessões</h2>
-      <div class="tabela-scroll"><table class="c5 c6"><thead><tr><th>Setor</th><th>Operador</th><th>Computador</th><th>Situação</th><th>SKUs</th><th>Unidades</th><th>Última leitura</th></tr></thead><tbody id="tSessoes"></tbody></table></div>
+      <div class="so-celular" id="cartoesSessoes"></div>
+      <div class="tabela-scroll so-tabela"><table class="c5 c6"><thead><tr><th>Setor</th><th>Operador</th><th>Computador</th><th>Situação</th><th>SKUs</th><th>Unidades</th><th>Última leitura</th></tr></thead><tbody id="tSessoes"></tbody></table></div>
     </div>
 
     <div class="card">
       <h2>Consolidado por produto</h2>
       <p class="nota">Soma automática de todos os setores e computadores. A última coluna mostra de onde veio cada quantidade.</p>
       <div class="field"><input type="text" id="buscaConsolidado" placeholder="Procurar por SKU ou nome" autocomplete="off"></div>
-      <div class="tabela-scroll"><table class="c3"><thead><tr><th>SKU</th><th>Produto</th><th>Contado</th><th>Vendido</th><th>Final</th><th>De onde veio (contado)</th></tr></thead><tbody id="tConsolidado"></tbody></table></div>
+      <div class="so-celular" id="cartoesProdutos"></div>
+      <div class="tabela-scroll so-tabela"><table class="c3"><thead><tr><th>SKU</th><th>Produto</th><th>Contado</th><th>Vendido</th><th>Final</th><th>De onde veio (contado)</th></tr></thead><tbody id="tConsolidado"></tbody></table></div>
       <p class="nota" id="notaConsolidado"></p>
     </div>
 
     <div class="card">
       <h2>Ligar um computador da loja</h2>
-      <p>No computador, abra o app e digite este código (só na primeira vez):</p>
-      <div class="codigo-pareamento" id="codigoPareamento">—</div>
-      <p class="nota">Ou leia o QR com um celular ou tablet:</p>
+      <p>Abra este link no computador (ou leia o QR com o celular): ele já entra ligado à loja, sem digitar nada.</p>
+      <div class="campo-link"><input type="text" id="linkLoja" readonly aria-label="Link da loja"><button id="btnCopiarLink" class="primary">Copiar link</button></div>
       <div id="qrPareamento" class="qr"></div>
+      <p class="nota">Ou digite este código na tela inicial do app (só na primeira vez):</p>
+      <div class="codigo-pareamento" id="codigoPareamento">—</div>
+      <p class="nota">O link e o código valem até você tocar em “Gerar outro código”.</p>
       <div id="ligarEste" class="hidden" style="margin:0.8em 0">
         <button id="btnLigarEste" class="ghost">Este computador também vai contar: ligar agora</button>
       </div>

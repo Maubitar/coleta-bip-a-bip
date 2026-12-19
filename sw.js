@@ -8,7 +8,7 @@
 // IMPORTANTE: rode "node build.mjs" antes de publicar. Ele grava um CACHE_NAME novo sempre que
 // qualquer arquivo do app muda. O navegador só percebe que há versão nova porque o conteúdo
 // deste arquivo mudou — foi a falta disso que deixou computadores presos numa versão antiga.
-const CACHE_NAME = 'bipabip-3.1.0-aaa4da1';
+const CACHE_NAME = 'bipabip-3.2.0-cb2ed77';
 const ARQUIVOS = [
   './',
   './index.html',
@@ -17,6 +17,7 @@ const ARQUIVOS = [
   './corrigir.html',
   './dashboard.html',
   './painel.html',
+  './diagnostico.html',
   './historico.html',
   './config.html',
   './css/style.css',
@@ -28,6 +29,7 @@ const ARQUIVOS = [
   './js/config.js',
   './js/dashboard.js',
   './js/painel.js',
+  './js/diagnostico.js',
   './js/nuvem.js',
   './nuvem-config.js',
   './versao.json',

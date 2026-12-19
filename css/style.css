@@ -327,7 +327,7 @@ body.modo-venda .contadores .box .num { color: #8a5200; }
 
 /* ---- Telas pequenas ---- */
 @media (max-width: 600px) {
-  html { font-size: 16px; }
+  html { font-size: 18px; }
   .container { padding: 1em 0.7em 2.5em; }
   .layout-contagem { padding: 0.9em 0.7em 2.5em; }
   .card { padding: 1em; }
@@ -391,3 +391,91 @@ body.modo-venda .contadores .box .num { color: #8a5200; }
   .indicador-nuvem { font-size: 0.85rem; }
 }
 @media (min-width: 701px) { .kpis.tres { grid-template-columns: repeat(3, 1fr); } .kpis.tres .principal { grid-column: auto; } }
+
+/* ---- 3.1.1: começar a contar e "Está tudo certo?" ---- */
+.btn-comecar {
+  display: flex; align-items: center; justify-content: center; gap: 0.5em; width: 100%; min-height: 76px; margin: 0 0 1em;
+  background: var(--dourado); color: var(--azul); border: 3px solid var(--azul); border-radius: var(--radius);
+  font-size: 1.7rem; font-weight: 900; text-decoration: none; box-shadow: var(--sombra);
+}
+.btn-comecar:hover, .btn-comecar:focus-visible { background: #ffd04d; box-shadow: var(--foco); outline: none; }
+.btn-comecar .ic { width: 1.3em; height: 1.3em; margin-right: 0; }
+.resumo-semaforo { border: 3px solid var(--border); border-radius: var(--radius); padding: 0.9em 1em; margin-bottom: 1em; font-size: 1.4rem; font-weight: 800; background: var(--bg-elev); }
+.resumo-semaforo.verde { border-color: var(--ok); color: var(--ok); background: var(--ok-bg); }
+.resumo-semaforo.amarelo { border-color: var(--warn-borda); color: var(--warn); background: var(--warn-bg); }
+.resumo-semaforo.vermelho { border-color: var(--danger); color: var(--danger); background: var(--danger-bg); }
+.item-semaforo { display: flex; gap: 0.9em; align-items: flex-start; border: 2px solid var(--border); border-radius: var(--radius-s); background: var(--bg-elev); padding: 0.8em 1em; margin-bottom: 0.7em; }
+.item-semaforo .luz { flex: 0 0 auto; width: 1.7rem; height: 1.7rem; border-radius: 50%; margin-top: 0.15em; border: 3px solid rgba(0,0,0,0.25); background: #999; }
+.item-semaforo.verde { border-color: var(--ok); } .item-semaforo.verde .luz { background: #1e9e4a; }
+.item-semaforo.amarelo { border-color: var(--warn-borda); } .item-semaforo.amarelo .luz { background: var(--dourado); }
+.item-semaforo.vermelho { border-color: var(--danger); background: var(--danger-bg); } .item-semaforo.vermelho .luz { background: #d33a2f; }
+.item-titulo { font-size: 1.2rem; font-weight: 800; }
+.item-rotulo { display: inline-block; margin-left: 0.4em; padding: 0 0.6em; border-radius: 999px; font-size: 0.95rem; font-weight: 800; background: var(--azul-claro); color: var(--azul-escuro); }
+.item-frase { font-size: 1.1rem; font-weight: 500; line-height: 1.4; }
+.campo-link { display: flex; gap: 0.6em; flex-wrap: wrap; align-items: center; }
+.campo-link input { flex: 1 1 14em; min-width: 0; }
+
+/* ---- 3.2.0: Painel no celular, progresso e avisos ---- */
+.kpis.cinco { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.kpis.cinco .principal { grid-column: auto; }
+.kpis.cinco .valor-principal { font-size: 2.2rem; }
+.so-celular { display: none; }
+.cartao-item { border: 2px solid var(--border); border-radius: var(--radius-s); background: var(--bg-elev-2); padding: 0.8em 0.9em; margin-bottom: 0.8em; }
+.cartao-topo { display: flex; justify-content: space-between; gap: 0.6em; flex-wrap: wrap; align-items: baseline; font-size: 1.1rem; }
+.cartao-grande { font-size: 2.4rem; font-weight: 900; color: var(--azul); line-height: 1.1; font-variant-numeric: tabular-nums; margin: 0.15em 0; }
+.cartao-grande small { font-size: 1rem; font-weight: 600; color: var(--text-dim); }
+.cartao-linhas { display: flex; flex-direction: column; gap: 0.1em; color: var(--text-dim); font-size: 1rem; }
+.cartao-item button { margin-top: 0.5em; width: 100%; }
+.barra { height: 1.6rem; border-radius: 999px; background: var(--azul-claro); border: 2px solid var(--azul); overflow: hidden; }
+.barra.pequena { height: 1rem; }
+.barra-cheia { height: 100%; background: var(--dourado); border-right: 2px solid var(--azul); min-width: 0; transition: width 0.4s; }
+.grande-texto { font-size: 1.2rem; }
+.grupo-barra { margin-top: 0.7em; }
+.grupo-topo { display: flex; justify-content: space-between; gap: 0.6em; font-size: 1rem; font-weight: 700; }
+.caixa-alertas { border-width: 3px; border-left-width: 12px; }
+.alertas-titulo { font-size: 1.3rem; font-weight: 900; margin-bottom: 0.4em; }
+.alerta-linha { display: flex; gap: 0.8em; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 0.5em 0; border-top: 1px solid var(--warn-borda); font-size: 1.1rem; font-weight: 600; color: var(--text); }
+.alerta-linha > span { flex: 1 1 14em; }
+.alerta-linha button { flex: 0 0 auto; min-width: 7em; }
+@media (max-width: 700px) {
+  html { font-size: 18px; }
+  .so-celular { display: block; }
+  .so-tabela { display: none; }
+  .kpis.cinco { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kpis.cinco .kpi { min-width: 0; padding: 0.7em 0.4em; overflow-wrap: anywhere; }
+  .kpis.cinco .rotulo { letter-spacing: 0; }
+  .kpis.cinco .principal { grid-column: 1 / -1; }
+  .kpis.cinco .valor-principal { font-size: 2.4rem; }
+  .btn-comecar { font-size: 1.5rem; }
+  button, .btn { min-height: 48px; }
+}
+
+/* ---- 3.2.0 letra grande no celular: nada abaixo de 18px, toque de 48px ou mais ---- */
+@media (max-width: 700px) {
+  #infoDispositivo,
+  .atalhos-legenda,
+  .atalhos-legenda kbd,
+  .box .lbl,
+  .contagem-header,
+  .indicador-nuvem,
+  .info-versao,
+  .item-lista-linha,
+  .item-rotulo,
+  .lista-caixa th,
+  .menu-grid a.menu-btn .desc,
+  .nota,
+  .painel-atual .qtd-label,
+  .pill,
+  .rotulo,
+  .selo-repetido,
+  .topbar .brand small,
+  .venda-contado,
+  code,
+  footer.rodape,
+  label,
+  table,
+  textarea[readonly],
+  th { font-size: 1rem !important; }
+  button, .btn, button.ver-lista, a.menu-btn { min-height: 48px !important; }
+  .indicador-nuvem { padding: 0.25em 0.7em; }
+}
