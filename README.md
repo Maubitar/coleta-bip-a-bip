@@ -13,6 +13,10 @@ Endereço: https://maubitar.github.io/coleta-bip-a-bip/
 
 Se a nuvem estiver fora do ar, o app continua funcionando pelo plano B.
 
+## Correção 3.2.1
+
+- Depois de ligar um código de barras ao SKU certo em **Corrigir Código (EAN divergente)**, os bips **antigos** desse código (que estavam como "desconhecido") passam a entrar no produto certo no Painel ao vivo, no Dashboard e no relatório, sem F5. A lista enviada à loja é republicada sozinha (com o Painel aberto, em cerca de 15 segundos). A tela confirma em verde. Nada mudou na contagem dos computadores da loja nem nas regras do Firestore.
+
 ## Novidades da 3.2.0
 
 - **Link único da loja.** No Painel ao vivo, o gestor copia o **link** (ou mostra o **QR**). Quem abre já entra ligado à loja, sem digitar nada. O link e o código valem até o gestor tocar em **Gerar outro código**. Digitar o código na tela inicial continua funcionando.

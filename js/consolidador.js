@@ -1,7 +1,7 @@
 // Gerado automaticamente a partir de js/src/consolidador.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "cb2ed77";
+  var BUILD = "1d68fa1";
 
   // js/src/marca.js
   function colocar(seletor, arquivo) {
@@ -705,6 +705,24 @@ ${corpo.join("\r\n")}${corpo.length ? "\r\n" : ""}`;
       const todas = await reqProm(t.objectStore("correcoes").getAll());
       return todas.sort((a, b) => new Date(b.data_correcao) - new Date(a.data_correcao));
     });
+  }
+  async function obterProdutosComCorrecoes() {
+    const [produtos, correcoes] = await Promise.all([obterTodosProdutos(), listarCorrecoes()]);
+    if (!correcoes.length) return produtos;
+    const porSku = /* @__PURE__ */ new Map();
+    const codigos = /* @__PURE__ */ new Set();
+    produtos.forEach((p) => {
+      codigos.add(p.ean);
+      if (!porSku.has(p.sku)) porSku.set(p.sku, p);
+    });
+    const extras = [];
+    correcoes.forEach((c) => {
+      const destino = porSku.get(String(c.sku));
+      if (!destino || codigos.has(c.ean)) return;
+      codigos.add(c.ean);
+      extras.push({ ...destino, ean: c.ean });
+    });
+    return extras.length ? [...produtos, ...extras] : produtos;
   }
   async function listarSessoes({ maquina = null, status = null } = {}) {
     const db = await abrirDB();
@@ -1617,7 +1635,7 @@ ${corpo.join("\r\n")}${corpo.length ? "\r\n" : ""}`;
   var resumoArquivos = document.getElementById("resumoArquivos");
   var cardResumo = document.getElementById("cardResumo");
   var produtosLocaisPromise = (async () => {
-    const produtos = await obterTodosProdutos();
+    const produtos = await obterProdutosComCorrecoes();
     produtosBase = produtos;
     produtos.forEach((p) => {
       if (!produtosPorSku.has(p.sku)) {

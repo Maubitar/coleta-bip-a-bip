@@ -3,7 +3,7 @@
 import './swRegistro.js';
 import qrcode from 'qrcode-generator';
 import { montarGateSenha } from './authGate.js';
-import { obterTodosProdutos, getConfig } from './db.js';
+import { obterProdutosComCorrecoes, listarCorrecoes, getConfig } from './db.js';
 import { carregarConsolidadoAutomatico } from './fontes.js';
 import { mapaBase, avisosContagem, formatarQtd, textoSetores, resumirVendas } from './analise.js';
 import { mostrarBlocoVendas } from './listaVendas.js';
@@ -44,7 +44,7 @@ const guardarCfg = () => localStorage.setItem(CHAVE_CFG, JSON.stringify({ minuto
 window.__painelMonitor = monitor; // só para os testes automáticos
 
 async function carregarBase() {
-  produtos = await obterTodosProdutos();
+  produtos = await obterProdutosComCorrecoes();
   base = mapaBase(produtos);
 }
 
@@ -53,6 +53,7 @@ montarGateSenha({
     $('view-painel').classList.remove('hidden');
     liberado = true;
     await carregarBase();
+    await conferirCorrecoes(); // guarda o estado inicial das correções
     if (nuvem) await nuvem.pronto;
     await atualizar();
   },
@@ -295,4 +296,24 @@ let agendado = null;
 const agendar = () => { clearTimeout(agendado); agendado = setTimeout(atualizar, 400); };
 ['bip:consolidado', 'bip:nuvem', 'bip:mudou'].forEach((e) => window.addEventListener(e, agendar));
 window.addEventListener('bip:base-importada', async () => { await carregarBase(); agendar(); });
-setInterval(() => { if (!document.hidden) atualizar(); }, 15000); // "parado há X min" anda mesmo sem chegar leitura
+// Correção de código feita em outra tela/aba (Corrigir Código): ao voltar para o Painel, ou a cada
+// 15 s com o Painel aberto, recalcula com a correção e republica a lista (publicarBase só envia
+// se a lista mudou) para os computadores da loja receberem o código novo.
+let assinaturaCorrecoes = null;
+async function conferirCorrecoes() {
+  if (!liberado) return;
+  const c = await listarCorrecoes();
+  const assinatura = `${c.length}|${c[0] ? c[0].data_correcao : ''}`;
+  const mudou = assinaturaCorrecoes !== null && assinatura !== assinaturaCorrecoes;
+  assinaturaCorrecoes = assinatura;
+  if (!mudou) return;
+  await carregarBase();
+  if (nuvem) nuvem.publicarBase().catch((e) => console.warn('publicação:', e.message));
+  agendar();
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) conferirCorrecoes(); });
+setInterval(async () => {
+  if (document.hidden) return;
+  await conferirCorrecoes();
+  atualizar();
+}, 15000); // "parado há X min" anda mesmo sem chegar leitura

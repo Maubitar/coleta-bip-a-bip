@@ -1,7 +1,7 @@
 // Dashboard do Estoque — Área do Gerente (protegida por senha). Só aqui e no Consolidador
 // aparecem valores em R$.
 import './swRegistro.js';
-import { obterTodosProdutos } from './db.js';
+import { obterProdutosComCorrecoes } from './db.js';
 import { montarGateSenha } from './authGate.js';
 import { analisar, prioridades, textoResumo, formatarQtd, formatarPct, textoSetores, avisosContagem } from './analise.js';
 import { carregarSessoesDoDispositivo, carregarConsolidadoAutomatico, obterConsolidacao, precificar } from './fontes.js';
@@ -50,10 +50,12 @@ function atualizarSozinho() {
 }
 window.addEventListener('bip:consolidado', atualizarSozinho);
 window.addEventListener('bip:mudou', atualizarSozinho);
+window.addEventListener('bip:base-importada', atualizarSozinho);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) atualizarSozinho(); }); // correção feita em outra aba
 
 async function carregar() {
   [produtos, sessoesDispositivo, consolidacao, automatico] = await Promise.all([
-    obterTodosProdutos(), carregarSessoesDoDispositivo(), obterConsolidacao(), carregarConsolidadoAutomatico(),
+    obterProdutosComCorrecoes(), carregarSessoesDoDispositivo(), obterConsolidacao(), carregarConsolidadoAutomatico(),
   ]);
   $('selectFonte').querySelector('[value="automatico"]').disabled = !automatico;
 }

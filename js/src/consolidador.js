@@ -5,7 +5,7 @@ import { carimboArquivo, formatarMoeda, formatarDataHora, baixarArquivo, escapar
 import { toast, abrirModal } from './ui.js';
 import { lerZip, criarZip } from './zip.js';
 import { montarGateSenha } from './authGate.js';
-import { obterTodosProdutos, contarProdutos, listarCorrecoes, resetarDadosDispositivo } from './db.js';
+import { obterProdutosComCorrecoes, contarProdutos, listarCorrecoes, resetarDadosDispositivo } from './db.js';
 import { analisar, prioridades, textoResumo, formatarQtd } from './analise.js';
 import { salvarConsolidacao, precificar, carregarConsolidadoAutomatico, obterConsolidacao } from './fontes.js';
 import { mostrarAvisoValores } from './avisoValores.js';
@@ -100,7 +100,7 @@ const cardResumo = document.getElementById('cardResumo');
 // se ela foi importada aqui em Configurações, usamos como referência automática de
 // "quanto o Onepet acha que tem", sem exigir nenhum upload extra nesta tela.
 const produtosLocaisPromise = (async () => {
-  const produtos = await obterTodosProdutos();
+  const produtos = await obterProdutosComCorrecoes();
   produtosBase = produtos;
   produtos.forEach((p) => {
     if (!produtosPorSku.has(p.sku)) {

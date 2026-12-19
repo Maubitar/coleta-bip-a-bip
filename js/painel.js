@@ -1,7 +1,7 @@
 // Gerado automaticamente a partir de js/src/painel.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "cb2ed77";
+  var BUILD = "1d68fa1";
 
   // js/src/marca.js
   function colocar(seletor, arquivo) {
@@ -1932,6 +1932,31 @@ ${corpo.join("\r\n")}${corpo.length ? "\r\n" : ""}`;
       return await reqProm(t.objectStore("produtos").getAll());
     });
   }
+  async function listarCorrecoes() {
+    const db = await abrirDB();
+    return tx(db, ["correcoes"], "readonly", async (t) => {
+      const todas = await reqProm(t.objectStore("correcoes").getAll());
+      return todas.sort((a, b) => new Date(b.data_correcao) - new Date(a.data_correcao));
+    });
+  }
+  async function obterProdutosComCorrecoes() {
+    const [produtos2, correcoes] = await Promise.all([obterTodosProdutos(), listarCorrecoes()]);
+    if (!correcoes.length) return produtos2;
+    const porSku = /* @__PURE__ */ new Map();
+    const codigos = /* @__PURE__ */ new Set();
+    produtos2.forEach((p) => {
+      codigos.add(p.ean);
+      if (!porSku.has(p.sku)) porSku.set(p.sku, p);
+    });
+    const extras = [];
+    correcoes.forEach((c) => {
+      const destino = porSku.get(String(c.sku));
+      if (!destino || codigos.has(c.ean)) return;
+      codigos.add(c.ean);
+      extras.push({ ...destino, ean: c.ean });
+    });
+    return extras.length ? [...produtos2, ...extras] : produtos2;
+  }
   async function listarSessoes({ maquina = null, status = null } = {}) {
     const db = await abrirDB();
     return tx(db, ["sessoes"], "readonly", async (t) => {
@@ -2714,7 +2739,7 @@ ${corpo.join("\r\n")}${corpo.length ? "\r\n" : ""}`;
   var guardarCfg = () => localStorage.setItem(CHAVE_CFG, JSON.stringify({ minutosParado: cfg.minutosParado, minutosPendentes: cfg.minutosPendentes, som: cfg.som, vibrar: cfg.vibrar }));
   window.__painelMonitor = monitor;
   async function carregarBase() {
-    produtos = await obterTodosProdutos();
+    produtos = await obterProdutosComCorrecoes();
     base = mapaBase(produtos);
   }
   montarGateSenha({
@@ -2722,6 +2747,7 @@ ${corpo.join("\r\n")}${corpo.length ? "\r\n" : ""}`;
       $("view-painel").classList.remove("hidden");
       liberado = true;
       await carregarBase();
+      await conferirCorrecoes();
       if (nuvem) await nuvem.pronto;
       await atualizar();
     }
@@ -3003,7 +3029,24 @@ ${corpo.join("\r\n")}${corpo.length ? "\r\n" : ""}`;
     await carregarBase();
     agendar();
   });
-  setInterval(() => {
-    if (!document.hidden) atualizar();
+  var assinaturaCorrecoes = null;
+  async function conferirCorrecoes() {
+    if (!liberado) return;
+    const c = await listarCorrecoes();
+    const assinatura = `${c.length}|${c[0] ? c[0].data_correcao : ""}`;
+    const mudou = assinaturaCorrecoes !== null && assinatura !== assinaturaCorrecoes;
+    assinaturaCorrecoes = assinatura;
+    if (!mudou) return;
+    await carregarBase();
+    if (nuvem) nuvem.publicarBase().catch((e) => console.warn("publicação:", e.message));
+    agendar();
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) conferirCorrecoes();
+  });
+  setInterval(async () => {
+    if (document.hidden) return;
+    await conferirCorrecoes();
+    atualizar();
   }, 15e3);
 })();

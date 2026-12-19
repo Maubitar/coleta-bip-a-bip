@@ -102,6 +102,9 @@ async function selecionarProduto(sku) {
 
   await salvarCorrecaoEan({ ean: eanEmCorrecao, sku: produto.sku, descricao: produto.descricao, operador });
   toast('Correção salva.', '');
+  const aviso = document.getElementById('avisoCorrecaoSalva');
+  aviso.textContent = 'Pronto: os computadores da loja recebem em até 1 minuto, e os bips antigos deste código já entram no produto certo no Painel e no Dashboard.';
+  aviso.classList.remove('hidden');
 
   inputEan.value = '';
   resultadoBusca.innerHTML = '';

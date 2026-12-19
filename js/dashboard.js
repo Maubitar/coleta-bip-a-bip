@@ -1,7 +1,7 @@
 // Gerado automaticamente a partir de js/src/dashboard.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "cb2ed77";
+  var BUILD = "1d68fa1";
 
   // js/src/marca.js
   function colocar(seletor, arquivo) {
@@ -303,6 +303,31 @@ ${corpo.join("\r\n")}${corpo.length ? "\r\n" : ""}`;
     return tx(db, ["produtos"], "readonly", async (t) => {
       return await reqProm(t.objectStore("produtos").getAll());
     });
+  }
+  async function listarCorrecoes() {
+    const db = await abrirDB();
+    return tx(db, ["correcoes"], "readonly", async (t) => {
+      const todas = await reqProm(t.objectStore("correcoes").getAll());
+      return todas.sort((a, b) => new Date(b.data_correcao) - new Date(a.data_correcao));
+    });
+  }
+  async function obterProdutosComCorrecoes() {
+    const [produtos2, correcoes] = await Promise.all([obterTodosProdutos(), listarCorrecoes()]);
+    if (!correcoes.length) return produtos2;
+    const porSku = /* @__PURE__ */ new Map();
+    const codigos = /* @__PURE__ */ new Set();
+    produtos2.forEach((p) => {
+      codigos.add(p.ean);
+      if (!porSku.has(p.sku)) porSku.set(p.sku, p);
+    });
+    const extras = [];
+    correcoes.forEach((c) => {
+      const destino = porSku.get(String(c.sku));
+      if (!destino || codigos.has(c.ean)) return;
+      codigos.add(c.ean);
+      extras.push({ ...destino, ean: c.ean });
+    });
+    return extras.length ? [...produtos2, ...extras] : produtos2;
   }
   async function listarSessoes({ maquina = null, status = null } = {}) {
     const db = await abrirDB();
@@ -1264,9 +1289,13 @@ ${corpo.join("\r\n")}${corpo.length ? "\r\n" : ""}`;
   }
   window.addEventListener("bip:consolidado", atualizarSozinho);
   window.addEventListener("bip:mudou", atualizarSozinho);
+  window.addEventListener("bip:base-importada", atualizarSozinho);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) atualizarSozinho();
+  });
   async function carregar() {
     [produtos, sessoesDispositivo, consolidacao, automatico] = await Promise.all([
-      obterTodosProdutos(),
+      obterProdutosComCorrecoes(),
       carregarSessoesDoDispositivo(),
       obterConsolidacao(),
       carregarConsolidadoAutomatico()

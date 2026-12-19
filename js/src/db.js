@@ -195,6 +195,26 @@ export async function listarCorrecoes() {
   });
 }
 
+// A lista de produtos do gestor ACRESCIDA das correções de código de barras: cada correção vira um
+// produto com o código físico e os dados (nome, custo, venda...) do SKU de destino. Correção que
+// aponta para um SKU que não existe na lista é ignorada (o código segue desconhecido).
+// Usada pelo Painel, Dashboard e Consolidador para reconhecer bips antigos desse código.
+export async function obterProdutosComCorrecoes() {
+  const [produtos, correcoes] = await Promise.all([obterTodosProdutos(), listarCorrecoes()]);
+  if (!correcoes.length) return produtos;
+  const porSku = new Map();
+  const codigos = new Set();
+  produtos.forEach((p) => { codigos.add(p.ean); if (!porSku.has(p.sku)) porSku.set(p.sku, p); });
+  const extras = [];
+  correcoes.forEach((c) => {
+    const destino = porSku.get(String(c.sku));
+    if (!destino || codigos.has(c.ean)) return;
+    codigos.add(c.ean);
+    extras.push({ ...destino, ean: c.ean });
+  });
+  return extras.length ? [...produtos, ...extras] : produtos;
+}
+
 export async function removerCorrecaoEan(ean) {
   const db = await abrirDB();
   return tx(db, ['correcoes'], 'readwrite', async (t) => {
