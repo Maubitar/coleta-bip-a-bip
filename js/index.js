@@ -1,5 +1,22 @@
 // Gerado automaticamente a partir de js/src/index.js — não editar direto. Ver js/src/.
 (() => {
+  // js/src/leitura.js
+  var INVISIVEIS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00AD\u200B-\u200F\u2028-\u202E\u2060-\u2064\uFEFF]/g;
+  function chaveTexto(valor) {
+    return String(valor ?? "").replace(INVISIVEIS, "").normalize("NFD").replace(/[\u0300-\u036F]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+  }
+  function limparCodigo(valor) {
+    let s = String(valor ?? "").replace(INVISIVEIS, "").replace(/\s+/g, "");
+    s = s.replace(/^=(?=")/, "");
+    s = s.replace(/["“”]/g, "").replace(/^['’‘`´]+/, "");
+    return s.toUpperCase();
+  }
+  function variacoesDeCodigo(codigo) {
+    if (/^0\d{12}$/.test(codigo)) return [codigo.slice(1)];
+    if (/^\d{12}$/.test(codigo)) return ["0" + codigo];
+    return [];
+  }
+
   // js/src/db.js
   var DB_NAME = "bipabip_db";
   var DB_VERSION = 3;
@@ -77,6 +94,12 @@
       return r ? r.value : padrao;
     });
   }
+  async function setConfig(chave, valor) {
+    const db = await abrirDB();
+    return tx(db, ["config"], "readwrite", async (t) => {
+      t.objectStore("config").put({ key: chave, value: valor });
+    });
+  }
   async function contarProdutos() {
     const db = await abrirDB();
     return tx(db, ["produtos"], "readonly", async (t) => {
@@ -88,6 +111,40 @@
     return tx(db, ["produtos"], "readonly", async (t) => {
       return await reqProm(t.objectStore("produtos").getAll());
     });
+  }
+  async function procurarCodigo(t, codigo) {
+    const direto = await reqProm(t.objectStore("produtos").get(codigo));
+    if (direto) return { ...direto, viaCorrecao: false };
+    const correcao = await reqProm(t.objectStore("correcoes").get(codigo));
+    if (!correcao) return null;
+    const porSku = await reqProm(t.objectStore("produtos").index("sku").getAll(IDBKeyRange.only(correcao.sku)));
+    const atual = porSku[0];
+    return {
+      ean: codigo,
+      sku: correcao.sku,
+      descricao: atual ? atual.descricao : correcao.descricao,
+      custo: atual ? atual.custo : 0,
+      venda: atual ? atual.venda : 0,
+      codigoRepetido: atual ? atual.codigoRepetido : false,
+      viaCorrecao: true
+    };
+  }
+  async function resolverEan(t, bruto) {
+    const codigo = limparCodigo(bruto);
+    const original = String(bruto).trim();
+    const exato = await procurarCodigo(t, codigo) || (original !== codigo ? await procurarCodigo(t, original) : null);
+    if (exato) return exato;
+    const achados = [];
+    for (const variacao of variacoesDeCodigo(codigo)) {
+      const r = await procurarCodigo(t, variacao);
+      if (r) achados.push(r);
+    }
+    if (new Set(achados.map((r) => r.sku)).size !== 1 || achados.some((r) => r.eanRepetido)) return null;
+    return { ...achados[0], viaVariacao: true };
+  }
+  async function buscarProdutoPorEanComCorrecao(ean) {
+    const db = await abrirDB();
+    return tx(db, ["produtos", "correcoes"], "readonly", (t) => resolverEan(t, ean));
   }
   async function listarSessoes({ maquina: maquina2 = null, status = null } = {}) {
     const db = await abrirDB();
@@ -168,8 +225,8 @@
   }
 
   // js/src/versao.js
-  var VERSAO = "3.2.1";
-  var BUILD = "1d68fa1";
+  var VERSAO = "3.3.0";
+  var BUILD = "7eabed4";
 
   // js/src/marca.js
   function colocar(seletor, arquivo) {
@@ -370,6 +427,230 @@
     }
   }
 
+  // js/src/gerenteHash.js
+  var PREFIXO_SENHA = "bipabip-gerente-v1:";
+  async function hashDaSenha(senha) {
+    const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(PREFIXO_SENHA + String(senha)));
+    return [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  // js/src/corrigirGerente.js
+  var CHAVE = "bipabip_gerente_liberado";
+  var MINUTOS_LIBERADO = 30;
+  function liberacao() {
+    try {
+      const x = JSON.parse(sessionStorage.getItem(CHAVE) || "null");
+      if (x && x.ate > Date.now()) return x;
+    } catch (_) {
+    }
+    return null;
+  }
+  var liberar = (hash, nome) => sessionStorage.setItem(CHAVE, JSON.stringify({ hash, nome, ate: Date.now() + MINUTOS_LIBERADO * 6e4 }));
+  function sairDoAcessoGerente() {
+    sessionStorage.removeItem(CHAVE);
+  }
+  var botaoSair = () => liberacao() ? '<button data-acao="sair" class="ghost" style="margin-top:0.6em;width:100%">Sair do acesso da gerente</button>' : "";
+  function ligarSair(overlay, fechar) {
+    const b = overlay.querySelector('[data-acao="sair"]');
+    if (b) b.addEventListener("click", () => {
+      sairDoAcessoGerente();
+      fechar(null);
+    });
+  }
+  var aviso = (titulo, html, tipo = "atencao") => abrirModal(`
+  <h3>${titulo}</h3>
+  <div class="aviso-base ${tipo}">${html}</div>
+  <div class="row"><button data-acao="ok" class="primary">Fechar</button></div>
+`, { onAbrir(o, fechar) {
+    const b = o.querySelector('[data-acao="ok"]');
+    b.addEventListener("click", () => fechar(true));
+    b.focus();
+  } });
+  async function etapaSenha(nuvem2) {
+    const nomeSalvo = await getConfig("nomeGerente", "");
+    return abrirModal(`
+    <h3>Gerente: corrigir código</h3>
+    <p>Digite a senha da gerente.</p>
+    <div class="field"><label for="gSenha">Senha da gerente</label><input type="password" id="gSenha" autocomplete="off"></div>
+    ${nomeSalvo ? "" : '<div class="field"><label for="gNome">Seu nome (aparece no Painel do dono)</label><input type="text" id="gNome" autocomplete="off"></div>'}
+    <div id="gErro" style="color:var(--danger);font-weight:700"></div>
+    <div class="row"><button data-acao="nao" class="ghost">Cancelar</button><button data-acao="sim" class="primary">Entrar</button></div>
+  `, {
+      onAbrir(overlay, fechar) {
+        const q = (s) => overlay.querySelector(s);
+        const entrar = async () => {
+          const senha = q("#gSenha").value;
+          const nome = (nomeSalvo || (q("#gNome") ? q("#gNome").value : "")).trim();
+          if (!senha) {
+            q("#gErro").textContent = "Digite a senha.";
+            return;
+          }
+          if (!nome) {
+            q("#gErro").textContent = "Digite o seu nome.";
+            return;
+          }
+          q('[data-acao="sim"]').disabled = true;
+          q("#gErro").textContent = "Conferindo…";
+          try {
+            const hash = await hashDaSenha(senha);
+            if (!await nuvem2.provarSenhaGerente(hash)) {
+              q("#gErro").textContent = "A senha não confere. Tente de novo.";
+              q('[data-acao="sim"]').disabled = false;
+              return;
+            }
+            if (!nomeSalvo) await setConfig("nomeGerente", nome);
+            liberar(hash, nome);
+            fechar(true);
+          } catch (e) {
+            q("#gErro").textContent = /resposta|internet|conex/i.test(e.message) ? "Sem internet agora. Tente de novo em instantes." : e.message;
+            q('[data-acao="sim"]').disabled = false;
+          }
+        };
+        q('[data-acao="sim"]').addEventListener("click", entrar);
+        q('[data-acao="nao"]').addEventListener("click", () => fechar(null));
+        q("#gSenha").addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter") {
+            ev.preventDefault();
+            entrar();
+          }
+        });
+        q("#gSenha").focus();
+      }
+    });
+  }
+  var etapaCodigo = () => abrirModal(`
+  <h3>Qual é o código de barras?</h3>
+  <p>Bipe o produto aqui ou digite o código.</p>
+  <div class="field"><label for="gCodigo">Código de barras</label><input type="text" id="gCodigo" inputmode="numeric" autocomplete="off" class="leitura-input"></div>
+  <div class="row"><button data-acao="nao" class="ghost">Cancelar</button><button data-acao="sim" class="primary">Continuar</button></div>
+  ${botaoSair()}
+`, {
+    onAbrir(overlay, fechar) {
+      const campo = overlay.querySelector("#gCodigo");
+      const ir = () => {
+        const c = limparCodigo(campo.value);
+        if (c) fechar(c);
+      };
+      overlay.querySelector('[data-acao="sim"]').addEventListener("click", ir);
+      overlay.querySelector('[data-acao="nao"]').addEventListener("click", () => fechar(null));
+      campo.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") {
+          ev.preventDefault();
+          ir();
+        }
+      });
+      ligarSair(overlay, fechar);
+      campo.focus();
+    }
+  });
+  function etapaProduto(codigo, porSku) {
+    return abrirModal(`
+    <h3>Qual é o produto do código ${escapar(codigo)}?</h3>
+    <div class="field"><label for="gBusca">Procurar por nome ou SKU</label><input type="text" id="gBusca" autocomplete="off"></div>
+    <div id="gResultados" class="lista-escolha"></div>
+    <div class="row"><button data-acao="nao" class="ghost">Voltar</button></div>
+    ${botaoSair()}
+  `, {
+      onAbrir(overlay, fechar) {
+        const campo = overlay.querySelector("#gBusca");
+        const alvo = overlay.querySelector("#gResultados");
+        const desenhar = () => {
+          const termo = chaveTexto(campo.value);
+          const achados = termo ? porSku.filter((p) => chaveTexto(p.sku).includes(termo) || chaveTexto(p.descricao).includes(termo)).slice(0, 30) : [];
+          alvo.innerHTML = achados.length ? achados.map((p) => `<button class="escolha-produto" data-sku="${escapar(p.sku)}"><b>${escapar(p.descricao || "(sem nome)")}</b><small>SKU ${escapar(p.sku)}</small></button>`).join("") : `<p class="nota">${termo ? "Nenhum produto encontrado." : "Digite parte do nome ou o SKU."}</p>`;
+        };
+        campo.addEventListener("input", desenhar);
+        alvo.addEventListener("click", (ev) => {
+          const b = ev.target.closest("[data-sku]");
+          if (b) fechar(porSku.find((p) => p.sku === b.dataset.sku));
+        });
+        overlay.querySelector('[data-acao="nao"]').addEventListener("click", () => fechar(null));
+        ligarSair(overlay, fechar);
+        desenhar();
+        campo.focus();
+      }
+    });
+  }
+  var etapaConfirmar = (codigo, produto, jaTem) => abrirModal(`
+  <h3>Ligar o código ${escapar(codigo)} a ${escapar(produto.descricao || "(sem nome)")} (SKU ${escapar(produto.sku)})?</h3>
+  ${jaTem ? `<div class="aviso-base atencao">Este código já está ligado a <b>${escapar(jaTem.descricao || jaTem.sku)}</b> (SKU ${escapar(jaTem.sku)}). Se continuar, passa a valer o novo.</div>` : ""}
+  <div class="row"><button data-acao="nao" class="ghost">Voltar</button><button data-acao="sim" class="primary">Ligar</button></div>
+`, {
+    onAbrir(overlay, fechar) {
+      overlay.querySelector('[data-acao="sim"]').addEventListener("click", () => fechar(true));
+      overlay.querySelector('[data-acao="nao"]').addEventListener("click", () => fechar(false));
+      overlay.querySelector('[data-acao="sim"]').focus();
+    }
+  });
+  async function corrigirCodigoGerente({ codigo = "" } = {}) {
+    const nuvem2 = window.BipNuvem;
+    if (!nuvem2 || !nuvem2.configurada || !nuvem2.situacao.aparelho) {
+      await aviso("Gerente: corrigir código", "Este computador ainda não está ligado à loja. Ligue na tela inicial (código ou link do dono) e tente de novo.");
+      return null;
+    }
+    let status;
+    try {
+      status = await nuvem2.statusGerente();
+    } catch (_) {
+      await aviso("Gerente: corrigir código", "Sem internet agora. A correção precisa de internet. Continue bipando: o código fica guardado e dá para corrigir depois.");
+      return null;
+    }
+    if (status === "nao-liberada") {
+      await aviso("Gerente: corrigir código", "<b>Correção pela nuvem ainda não liberada: peça ao dono.</b><br>Pode continuar bipando normalmente.");
+      return null;
+    }
+    if (status === "desligado") {
+      await aviso("Gerente: corrigir código", "<b>O acesso da gerente está desligado.</b> Peça ao dono para criar a senha no Painel.<br>Pode continuar bipando normalmente.");
+      return null;
+    }
+    if (!liberacao() && !await etapaSenha(nuvem2)) return null;
+    let ean = limparCodigo(codigo);
+    const produtos = await obterTodosProdutos();
+    const porSku = [...new Map(produtos.map((p) => [p.sku, p])).values()];
+    for (; ; ) {
+      if (!liberacao()) return null;
+      if (!ean) {
+        ean = await etapaCodigo();
+        if (!ean) return null;
+      }
+      if (!/^[A-Za-z0-9._-]{1,40}$/.test(ean)) {
+        await aviso("Código não aceito", `O código <b>${escapar(ean)}</b> tem letras ou símbolos que a correção não aceita (só números, letras, ponto, traço e sublinhado, até 40). Confira se leu direito.`, "erro");
+        if (codigo) return null;
+        ean = "";
+        continue;
+      }
+      const produto = await etapaProduto(ean, porSku);
+      if (!produto) {
+        if (codigo) return null;
+        ean = "";
+        if (!liberacao()) return null;
+        continue;
+      }
+      const jaTem = await buscarProdutoPorEanComCorrecao(ean).catch(() => null);
+      const ok = await etapaConfirmar(ean, produto, jaTem && jaTem.sku !== produto.sku ? jaTem : null);
+      if (!ok) continue;
+      const { hash, nome } = liberacao();
+      try {
+        const r = await nuvem2.gravarCorrecaoGerente({ hash, ean, sku: produto.sku, descricao: produto.descricao, operador: nome });
+        liberar(hash, nome);
+        await abrirModal(`
+        <div class="aviso-base ok aviso-grande" role="status"><b>Pronto. Este código agora é ${escapar(produto.descricao || produto.sku)}.</b><br>Os bips anteriores já contam certo no Painel.</div>
+        ${r.enviado ? "" : '<div class="aviso-base atencao">Sem internet agora: a correção vale neste computador e vai para os outros quando a conexão voltar.</div>'}
+        <div class="row"><button data-acao="ok" class="primary">Continuar contando</button></div>
+      `, { onAbrir(o, fechar) {
+          const b = o.querySelector('[data-acao="ok"]');
+          b.addEventListener("click", () => fechar(true));
+          b.focus();
+        } });
+        return { ean, sku: produto.sku, descricao: produto.descricao };
+      } catch (e) {
+        if (e.senhaMudou) sairDoAcessoGerente();
+        await aviso("Não deu para gravar", escapar(e.message || "Tente de novo em instantes."), "erro");
+        return null;
+      }
+    }
+  }
+
   // js/src/index.js
   var maquina = nomeDispositivoPadrao();
   document.getElementById("infoDispositivo").textContent = `Dispositivo: ${maquina}`;
@@ -414,6 +695,10 @@
       }
     });
   }
+  document.getElementById("btnCorrigirGerente").addEventListener("click", (ev) => {
+    ev.preventDefault();
+    corrigirCodigoGerente();
+  });
   (async () => {
     const ultimoBackup = await getConfig("ultimoBackupEm", null);
     const umDiaMs = 24 * 60 * 60 * 1e3;

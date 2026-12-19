@@ -1,24 +1,30 @@
 // Lado do gestor: entra com e-mail e senha, abre balanços, gera o código dos computadores,
 // publica a lista de produtos (sem preços e sem estoque) e recebe o consolidado em tempo real.
 import { signInWithEmailAndPassword, signOut } from 'firebase/auth';
-import { doc, getDoc, getDocs, setDoc, deleteDoc, collection, onSnapshot } from 'firebase/firestore';
+import { doc, getDoc, getDocs, setDoc, deleteDoc, collection, onSnapshot, writeBatch, serverTimestamp } from 'firebase/firestore';
 // (tudo que o gestor precisa ver vem por onSnapshot, que se recupera sozinho quando a internet volta)
 import { abrirNuvem, comPrazo, explicarErro } from './nuvemApp.js';
-import { getConfig, setConfig, obterTodosProdutos, listarCorrecoes } from './db.js';
+import { getConfig, setConfig, obterTodosProdutos, listarCorrecoes, aplicarCorrecoesDaNuvem } from './db.js';
 import { linhasOperacionais, decodificarQuantidades } from './fotografia.js';
 import { decodificarVendas } from './vendas.js';
+import { hashDaSenha } from './gerenteHash.js';
+import { decodificarAjustes } from './ajustes.js';
 
 const PRODUTOS_POR_PARTE = 500;
 const LETRAS_CODIGO = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // sem O/0, I/1, L
 
-export const gestor = { ativo: false, email: '', codigo: '', balanco: null, publicacao: null, erro: '', pausado: false };
+export const gestor = {
+  ativo: false, email: '', codigo: '', balanco: null, publicacao: null, erro: '', pausado: false,
+  correcoes: [], correcoesLiberadas: null, acessoGerente: null,
+};
 let mudou = () => {};
 export function aoMudarGestor(fn) { mudou = fn; }
 
 let nuvem = null;
 let cancelar = [];
 let cancelarSessoes = null;
-const cache = { sessoes: [], dispositivos: [] };
+const cache = { sessoes: [], dispositivos: [], ajustes: [] };
+let cancelarCorrecoes = null;
 
 export async function iniciarGestor() {
   nuvem = abrirNuvem('gestor');
@@ -76,6 +82,7 @@ if (typeof document !== 'undefined') {
 
 export async function sairGestor() {
   pararOuvintes();
+  pararCorrecoes();
   gestor.pausado = false;
   gestor.ativo = false;
   gestor.email = '';
@@ -89,8 +96,9 @@ async function ativar() {
   gestor.email = nuvem.auth.currentUser.email || '';
   gestor.erro = '';
   await setConfig('nuvemGestor', true); // este computador guarda a base completa: nunca é sobrescrita
+  ouvirCorrecoes();
   const semeado = await getConfig('nuvemConsolidado', null);
-  if (semeado) { cache.sessoes = semeado.sessoes; cache.dispositivos = semeado.dispositivos; gestor.balanco = semeado.balanco; }
+  if (semeado) { cache.sessoes = semeado.sessoes; cache.dispositivos = semeado.dispositivos; cache.ajustes = semeado.ajustes || []; gestor.balanco = semeado.balanco; }
 
   let criandoBalanco = false;
   let criandoCodigo = false;
@@ -154,6 +162,93 @@ function ouvirSessoes() {
     cache.sessoes = [...porSessao.values()];
     guardar(new Date().toISOString());
   }, falhou);
+  // ajustes manuais (documento à parte). Se as regras novas não estão publicadas, só fica sem a lista.
+  const balancoId = gestor.balanco.balancoId;
+  const cancelarSessoesBase = cancelarSessoes;
+  const cancelarAjustes = onSnapshot(collection(nuvem.banco, 'balancos', balancoId, 'ajustes'), (snap) => {
+    if (snap.metadata.fromCache) return;
+    cache.ajustes = snap.docs.map((d) => {
+      const x = d.data();
+      return { sessaoId: x.sessaoId, uid: x.uid, dispositivo: x.dispositivo, lista: decodificarAjustes(x.ajustes) };
+    });
+    guardar(new Date().toISOString());
+  }, () => { cache.ajustes = []; });
+  cancelarSessoes = () => { cancelarSessoesBase(); cancelarAjustes(); };
+}
+
+// ---- Correções da gerente (3.3.0): o ouvinte NÃO pausa com a aba escondida ----
+// O dono não fica olhando o Painel: a correção precisa chegar ao banco deste computador e a lista
+// precisa ser republicada para a loja mesmo com a aba em segundo plano.
+const ESPERA_REPUBLICAR_MS = 10000; // junta correções seguidas
+const INTERVALO_REPUBLICAR_MS = 60000; // no máximo uma republicação por minuto
+let ultimaRepublicacao = 0;
+let temporizadorRepublicar = null;
+function agendarRepublicacao() {
+  if (temporizadorRepublicar) return;
+  const espera = Math.max(ESPERA_REPUBLICAR_MS, ultimaRepublicacao + INTERVALO_REPUBLICAR_MS - Date.now());
+  temporizadorRepublicar = setTimeout(async () => {
+    temporizadorRepublicar = null;
+    ultimaRepublicacao = Date.now();
+    await publicarBase().catch((e) => { gestor.erro = explicarErro(e); mudou(); });
+  }, espera);
+}
+
+function pararCorrecoes() {
+  if (cancelarCorrecoes) cancelarCorrecoes();
+  cancelarCorrecoes = null;
+}
+
+function ouvirCorrecoes() {
+  if (cancelarCorrecoes) return;
+  let tentar = null;
+  const parar = [];
+  const falhouQuieto = () => {
+    gestor.correcoesLiberadas = false; // regras novas ainda não publicadas
+    mudou();
+    if (cancelarCorrecoes) {
+      pararCorrecoes();
+      tentar = setTimeout(() => { if (gestor.ativo || gestor.pausado) ouvirCorrecoes(); }, 5 * 60000);
+    }
+  };
+  parar.push(onSnapshot(collection(nuvem.banco, 'correcoesCodigo'), (snap) => {
+    gestor.correcoesLiberadas = true;
+    const lista = snap.docs.map((d) => {
+      const x = d.data({ serverTimestamps: 'estimate' });
+      const quando = x.criadoEm && x.criadoEm.toDate ? x.criadoEm.toDate().toISOString() : new Date().toISOString();
+      return { id: d.id, ean: x.ean, sku: x.sku, descricao: x.descricao, operador: x.operador, dispositivo: x.dispositivo, criadoEm: quando };
+    }).sort((a, b) => (a.criadoEm < b.criadoEm ? 1 : -1));
+    gestor.correcoes = lista;
+    mudou();
+    aplicarCorrecoesDaNuvem(lista, { podeRemover: !snap.metadata.fromCache }).then((alterou) => {
+      if (alterou) agendarRepublicacao();
+    }).catch((e) => console.warn('correções:', e.message));
+  }, falhouQuieto));
+  parar.push(onSnapshot(doc(nuvem.banco, 'gerenteStatus/atual'), (snap) => {
+    gestor.acessoGerente = snap.exists() && snap.data().ativo === true;
+    mudou();
+  }, () => { gestor.acessoGerente = null; }));
+  cancelarCorrecoes = () => { clearTimeout(tentar); parar.forEach((f) => f()); };
+}
+
+// O dono cria ou troca a senha da gerente. Na nuvem vai só o hash.
+export async function definirSenhaGerente(senha) {
+  if (String(senha).length < 6) throw new Error('A senha precisa ter pelo menos 6 caracteres.');
+  const hash = await hashDaSenha(senha);
+  await comPrazo(setDoc(doc(nuvem.banco, 'acessoGerente/atual'), { hash, atualizadoEm: serverTimestamp() }));
+  await comPrazo(setDoc(doc(nuvem.banco, 'gerenteStatus/atual'), { ativo: true, atualizadoEm: serverTimestamp() }));
+}
+
+export async function desligarAcessoGerente() {
+  await comPrazo(deleteDoc(doc(nuvem.banco, 'acessoGerente/atual')));
+  await comPrazo(setDoc(doc(nuvem.banco, 'gerenteStatus/atual'), { ativo: false, atualizadoEm: serverTimestamp() }));
+}
+
+// "Desfazer": apaga a correção e o documento-chave dela; os computadores tiram da lista deles.
+export async function desfazerCorrecao(id) {
+  const lote = writeBatch(nuvem.banco);
+  lote.delete(doc(nuvem.banco, 'correcoesCodigo', id));
+  lote.delete(doc(nuvem.banco, 'chavesGerente', id));
+  await comPrazo(lote.commit());
 }
 
 // O consolidado fica guardado no computador: as telas leem daqui (e continuam valendo sem internet).
@@ -166,7 +261,7 @@ function guardar(quando) {
     agendado = null;
     const anterior = await getConfig('nuvemConsolidado', null);
     await setConfig('nuvemConsolidado', {
-      balanco: gestor.balanco, sessoes: cache.sessoes, dispositivos: cache.dispositivos,
+      balanco: gestor.balanco, sessoes: cache.sessoes, dispositivos: cache.dispositivos, ajustes: cache.ajustes,
       atualizadoEm: recebidoEm || (anterior && anterior.atualizadoEm) || '',
     });
     window.dispatchEvent(new Event('bip:consolidado'));
@@ -207,7 +302,7 @@ let publicando = null;
 // Envia a lista só quando ela mudou. Uma base com menos da metade dos produtos da anterior pede
 // confirmação (provável arquivo errado) — 'forcar' publica mesmo assim.
 export function publicarBase({ forcar = false } = {}) {
-  if (!gestor.ativo) return Promise.resolve(null);
+  if (!gestor.ativo && !gestor.pausado) return Promise.resolve(null); // com a aba escondida a lista ainda pode ser republicada
   if (publicando) return publicando.then(() => publicarBase({ forcar }));
   publicando = publicar(forcar).finally(() => { publicando = null; });
   return publicando;

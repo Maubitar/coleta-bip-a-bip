@@ -97,6 +97,7 @@
         <div class="qtd-item" id="painelQtd">0</div>
         <div class="qtd-label">unidades deste item na sessão</div>
         <div class="selo-repetido hidden" id="avisoCodigoRepetido">Código repetido no cadastro — confira o produto</div>
+        <button id="btnGerenteCorrigir" class="primary hidden" style="margin-top:0.8em;width:100%">Gerente: corrigir este código</button>
       </div>
       <div class="hidden aviso-repeticao" id="avisoRepeticao"><i class="ic ic-alerta" aria-hidden="true"></i>Muitas leituras seguidas do mesmo item — confira se não é engano</div>
 
@@ -111,6 +112,7 @@
       <div class="contadores">
         <div class="box"><div class="num" id="totalBips">0</div><div class="lbl">Total de bips</div></div>
         <div class="box"><div class="num" id="totalUnicos">0</div><div class="lbl">Itens únicos</div></div>
+        <div class="box"><div class="num atencao" id="totalDesconhecidos">0</div><div class="lbl">Desconhecidos</div></div>
         <div class="box hidden" id="boxVendas"><div class="num" id="totalVendas">0</div><div class="lbl">Vendidas (descontadas)</div></div>
       </div>
 
@@ -138,8 +140,22 @@
         <p id="listaVendasVazia" class="vazio-msg">Nenhuma venda registrada ainda.</p>
         <ul class="lista-itens-scroll" id="listaVendasCorpo"></ul>
       </div>
+      <div class="card hidden painel-marcado" id="painelMarcado" role="region" aria-label="Item marcado">
+        <h3 id="marcadoNome"></h3>
+        <p class="marcado-qtd" id="marcadoQtd"></p>
+        <div class="aviso-base atencao hidden" id="marcadoAvisoDesc">Antes de excluir: se o produto existe, peça para a gerente corrigir o código. Assim a contagem não se perde.</div>
+        <div class="marcado-botoes">
+          <button id="btnMarcadoAjustar" class="primary">Ajustar quantidade</button>
+          <button id="btnMarcadoExcluir" class="danger">Excluir</button>
+          <button id="btnMarcadoGerente" class="primary hidden">Gerente: corrigir este código</button>
+          <button id="btnMarcadoVoltar" class="ghost">Voltar</button>
+        </div>
+      </div>
       <div class="card" id="cardItensContados">
         <h3>Itens contados nesta sessão</h3>
+        <p class="nota">Toque num item para ajustar a quantidade, excluir ou pedir a correção do código.</p>
+        <div class="field"><label for="inputProcurarLista">Procurar na lista</label><input type="search" id="inputProcurarLista" data-livre placeholder="Nome, SKU ou código" autocomplete="off"></div>
+        <ul class="lista-itens-scroll hidden" id="resultadosProcura"></ul>
         <p id="listaItensVazia" class="vazio-msg"><i class="ic ic-barras" aria-hidden="true"></i>Nenhum item contado ainda. Bipe o primeiro produto.</p>
         <ul class="lista-itens-scroll" id="listaItensCorpo"></ul>
       </div>

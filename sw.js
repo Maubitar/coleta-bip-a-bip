@@ -8,7 +8,7 @@
 // IMPORTANTE: rode "node build.mjs" antes de publicar. Ele grava um CACHE_NAME novo sempre que
 // qualquer arquivo do app muda. O navegador só percebe que há versão nova porque o conteúdo
 // deste arquivo mudou — foi a falta disso que deixou computadores presos numa versão antiga.
-const CACHE_NAME = 'bipabip-3.2.1-1d68fa1';
+const CACHE_NAME = 'bipabip-3.3.0-7eabed4';
 const ARQUIVOS = [
   './',
   './index.html',

@@ -2,7 +2,7 @@
 //   npx firebase-tools emulators:exec --only firestore --project demo-bipabip "node tests/regras.mjs"
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
-import { doc, getDoc, getDocs, setDoc, deleteDoc, collection, serverTimestamp, setLogLevel } from 'firebase/firestore';
+import { doc, getDoc, getDocs, setDoc, deleteDoc, collection, serverTimestamp, writeBatch, setLogLevel } from 'firebase/firestore';
 
 setLogLevel('silent');
 const env = await initializeTestEnvironment({
@@ -125,6 +125,83 @@ await teste('gestor publica o índice da base', true, setDoc(doc(gestor, 'base/a
 await teste('PC lê a lista de produtos', true, getDoc(doc(pc1, 'baseParte/v1_0')));
 await teste('PC altera a lista de produtos', false, setDoc(doc(pc1, 'baseParte/v1_0'), { versao: 'v1', n: 0, dados: '' }));
 await teste('estranho lê a lista de produtos', false, getDoc(doc(estranho, 'baseParte/v1_0')));
+
+console.log('\n— acesso da gerente: correção de código pela nuvem (3.3.0)');
+const H1 = 'a'.repeat(64); // hash da senha certa (o app usa SHA-256 com prefixo fixo)
+const H2 = 'b'.repeat(64); // hash de uma senha errada
+const correcao = (extra = {}) => ({ ean: '7890000000001', sku: '1001', descricao: 'Ração Premium 15kg', operador: 'Dona Lúcia', dispositivo: 'PC-1', criadoEm: serverTimestamp(), ...extra });
+const chave = (hash) => ({ hash, criadoEm: serverTimestamp() });
+const lote = (db, uid, id, hash, extra = {}) => {
+  const b = writeBatch(db);
+  b.set(doc(db, `chavesGerente/${uid}_${id}`), chave(hash));
+  b.set(doc(db, `correcoesCodigo/${uid}_${id}`), correcao(extra));
+  return b.commit();
+};
+await teste('PC cria o acesso da gerente', false, setDoc(doc(pc1, 'acessoGerente/atual'), { hash: H1, atualizadoEm: serverTimestamp() }));
+await teste('gestor cria o acesso da gerente (hash)', true, setDoc(doc(gestor, 'acessoGerente/atual'), { hash: H1, atualizadoEm: serverTimestamp() }));
+await teste('gestor grava senha em texto puro (não é hash)', false, setDoc(doc(gestor, 'acessoGerente/atual'), { hash: 'senha123', atualizadoEm: serverTimestamp() }));
+await teste('gestor liga o aviso "acesso ligado"', true, setDoc(doc(gestor, 'gerenteStatus/atual'), { ativo: true, atualizadoEm: serverTimestamp() }));
+await teste('PC lê o aviso "acesso ligado"', true, getDoc(doc(pc1, 'gerenteStatus/atual')));
+await teste('PC lê o documento de acesso (hash)', false, getDoc(doc(pc1, 'acessoGerente/atual')));
+await teste('PC lista o documento de acesso', false, getDocs(collection(pc1, 'acessoGerente')));
+await teste('estranho lê o aviso de acesso', false, getDoc(doc(estranho, 'gerenteStatus/atual')));
+await teste('gestor lê o documento de acesso', true, getDoc(doc(gestor, 'acessoGerente/atual')));
+await teste('PC2 está pareado (para os testes seguintes)', true, setDoc(doc(pc2, 'dispositivos/PC2'), aparelho({ nome: 'PC-2' })));
+await teste('conferir senha: documento-chave com o hash certo', true, setDoc(doc(pc1, 'chavesGerente/PC1_prova'), chave(H1)));
+await teste('conferir senha: documento-chave com hash errado', false, setDoc(doc(pc1, 'chavesGerente/PC1_prova'), chave(H2)));
+await teste('conferir senha de novo (regravar a prova)', true, setDoc(doc(pc1, 'chavesGerente/PC1_prova'), chave(H1)));
+await teste('senha certa em lote: grava a correção', true, lote(pc1, 'PC1', 'c1', H1));
+await teste('senha errada em lote: recusada', false, lote(pc1, 'PC1', 'c2', H2));
+await teste('correção sem o documento-chave (sem lote)', false, setDoc(doc(pc1, 'correcoesCodigo/PC1_c3'), correcao()));
+await teste('correção com chave de hash errado já gravada antes', false, (async () => { await assertFails(setDoc(doc(pc1, 'chavesGerente/PC1_c4'), chave(H2))); return setDoc(doc(pc1, 'correcoesCodigo/PC1_c4'), correcao()); })());
+await teste('correção apontando para a chave de OUTRO computador', false, (async () => { const b = writeBatch(pc1); b.set(doc(pc1, 'chavesGerente/PC1_c5'), chave(H1)); b.set(doc(pc1, 'correcoesCodigo/PC1_c5x'), correcao()); return b.commit(); })());
+await teste('PC2 cria correção no nome do PC1', false, lote(pc2, 'PC1', 'c6', H1));
+await teste('PC2 com a senha certa grava a própria', true, lote(pc2, 'PC2', 'c7', H1, { dispositivo: 'PC-2' }));
+await teste('estranho (sem parear) com a senha certa', false, lote(estranho, 'ESTRANHO', 'c8', H1));
+await teste('sem login com a senha certa', false, lote(anonimo, 'X', 'c9', H1));
+for (const campo of ['custo', 'venda', 'preco', 'estoque', 'precoVenda', 'markup']) {
+  await teste(`correção com campo "${campo}"`, false, lote(pc1, 'PC1', `f${campo}`, H1, { [campo]: 12.5 }));
+}
+await teste('correção com descrição acima de 120 letras', false, lote(pc1, 'PC1', 'c10', H1, { descricao: 'x'.repeat(121) }));
+await teste('correção com descrição de 120 letras', true, lote(pc1, 'PC1', 'c11', H1, { descricao: 'x'.repeat(120) }));
+await teste('correção com código de barras vazio', false, lote(pc1, 'PC1', 'c12', H1, { ean: '' }));
+await teste('correção com código de barras com espaço e símbolos', false, lote(pc1, 'PC1', 'c13', H1, { ean: '78 9;0' }));
+await teste('correção sem SKU', false, lote(pc1, 'PC1', 'c14', H1, { sku: '' }));
+await teste('correção com data falsa (criadoEm que não é a hora do servidor)', false, lote(pc1, 'PC1', 'c15', H1, { criadoEm: '2020-01-01' }));
+await teste('PC lê as correções (para aplicar no próprio computador)', true, getDocs(collection(pc1, 'correcoesCodigo')));
+await teste('estranho lê as correções', false, getDocs(collection(estranho, 'correcoesCodigo')));
+await teste('PC lê os documentos-chave', false, getDoc(doc(pc1, 'chavesGerente/PC1_c1')));
+await teste('PC lista os documentos-chave', false, getDocs(collection(pc1, 'chavesGerente')));
+await teste('gestor lê os documentos-chave', true, getDoc(doc(gestor, 'chavesGerente/PC1_c1')));
+await teste('PC apaga uma correção', false, deleteDoc(doc(pc1, 'correcoesCodigo/PC1_c1')));
+await teste('PC altera uma correção já gravada', false, setDoc(doc(pc1, 'correcoesCodigo/PC1_c1'), correcao({ sku: '9999' })));
+await teste('PC apaga um documento-chave', false, deleteDoc(doc(pc1, 'chavesGerente/PC1_c1')));
+await teste('gestor lê e lista as correções', true, getDocs(collection(gestor, 'correcoesCodigo')));
+await teste('gestor "desfaz": apaga a correção', true, deleteDoc(doc(gestor, 'correcoesCodigo/PC1_c1')));
+await teste('gestor apaga o documento-chave', true, deleteDoc(doc(gestor, 'chavesGerente/PC1_c1')));
+await teste('o dono troca a senha (novo hash)', true, setDoc(doc(gestor, 'acessoGerente/atual'), { hash: H2, atualizadoEm: serverTimestamp() }));
+await teste('depois de trocar: a senha antiga é recusada', false, lote(pc1, 'PC1', 'c16', H1));
+await teste('depois de trocar: a senha nova vale', true, lote(pc1, 'PC1', 'c17', H2));
+await teste('o dono desliga o acesso (apaga o hash)', true, deleteDoc(doc(gestor, 'acessoGerente/atual')));
+await teste('acesso desligado: nem a senha antiga nem a nova gravam', false, lote(pc1, 'PC1', 'c18', H2));
+await teste('acesso desligado: documento-chave recusado', false, setDoc(doc(pc1, 'chavesGerente/PC1_prova'), chave(H2)));
+
+console.log('\n— ajustes manuais da contagem (3.3.0)');
+const ajusteDoc = (uid, extra = {}) => ({ uid, sessaoId: 's1', dispositivo: 'PC-1', ajustes: '1001|3|5|2026-12-19T10:00:00.000Z;DESCONHECIDO%3A789|2|0|2026-12-19T10:01:00.000Z;', versao: 7, atualizadoEm: serverTimestamp(), ...extra });
+await teste('PC grava os próprios ajustes', true, setDoc(doc(pc1, 'balancos/B1/ajustes/PC1_s1'), ajusteDoc('PC1')));
+await teste('PC reenvia os ajustes (sem duplicar)', true, setDoc(doc(pc1, 'balancos/B1/ajustes/PC1_s1'), ajusteDoc('PC1')));
+await teste('ajustes vazios', true, setDoc(doc(pc1, 'balancos/B1/ajustes/PC1_s2'), ajusteDoc('PC1', { ajustes: '' })));
+await teste('PC grava ajustes no nome de outro', false, setDoc(doc(pc1, 'balancos/B1/ajustes/PC2_s1'), ajusteDoc('PC1')));
+await teste('PC2 sobrescreve ajustes do PC1', false, setDoc(doc(pc2, 'balancos/B1/ajustes/PC1_s1'), ajusteDoc('PC2')));
+await teste('PC lê os ajustes', false, getDocs(collection(pc1, 'balancos/B1/ajustes')));
+await teste('gestor lê os ajustes', true, getDocs(collection(gestor, 'balancos/B1/ajustes')));
+await teste('ajustes com preço (5º campo)', false, setDoc(doc(pc1, 'balancos/B1/ajustes/PC1_s3'), ajusteDoc('PC1', { ajustes: '1001|3|5|hora|12.50;' })));
+await teste('ajustes com letra no lugar da quantidade', false, setDoc(doc(pc1, 'balancos/B1/ajustes/PC1_s3'), ajusteDoc('PC1', { ajustes: '1001|tres|5|hora;' })));
+for (const campo of ['custo', 'venda', 'estoque']) {
+  await teste(`ajustes com campo "${campo}"`, false, setDoc(doc(pc1, 'balancos/B1/ajustes/PC1_s4'), ajusteDoc('PC1', { [campo]: 12.5 })));
+}
+await teste('PC apaga os próprios ajustes', true, deleteDoc(doc(pc1, 'balancos/B1/ajustes/PC1_s2')));
+await teste('estranho grava ajustes', false, setDoc(doc(estranho, 'balancos/B1/ajustes/ESTRANHO_s1'), ajusteDoc('ESTRANHO')));
 
 console.log('\n— revogação');
 await teste('gestor remove um computador', true, deleteDoc(doc(gestor, 'dispositivos/PC2')));

@@ -3,6 +3,7 @@ import { renderizarStatusBase } from './statusBase.js';
 import { textoVersao } from './swRegistro.js';
 import { nomeDispositivoPadrao, formatarDataHora, escapar as esc } from './util.js';
 import { ligarComputador } from './parearTela.js';
+import { corrigirCodigoGerente } from './corrigirGerente.js';
 
 const maquina = nomeDispositivoPadrao();
 document.getElementById('infoDispositivo').textContent = `Dispositivo: ${maquina}`;
@@ -46,6 +47,8 @@ if (nuvem) {
     }
   });
 }
+
+document.getElementById('btnCorrigirGerente').addEventListener('click', (ev) => { ev.preventDefault(); corrigirCodigoGerente(); });
 
 (async () => {
   const ultimoBackup = await getConfig('ultimoBackupEm', null);

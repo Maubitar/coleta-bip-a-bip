@@ -479,3 +479,22 @@ body.modo-venda .contadores .box .num { color: #8a5200; }
   button, .btn, button.ver-lista, a.menu-btn { min-height: 48px !important; }
   .indicador-nuvem { padding: 0.25em 0.7em; }
 }
+
+/* ---- 3.3.0 marcar um item da lista, correção pela gerente ---- */
+.item-lista-linha { cursor: pointer; }
+.item-lista-linha.marcado, .item-lista-linha.marcado:nth-child(even), .item-lista-linha.marcado:first-child { background: var(--dourado, #FFC41E); color: #1b1b1b; outline: 3px solid #1E3F90; outline-offset: -3px; }
+.item-lista-linha.reconhecido .item-lista-desc { color: var(--ok, #15803d); font-weight: 700; }
+.item-lista-linha.reconhecido .item-lista-qtd { color: var(--ok, #15803d); }
+.item-lista-linha, .item-lista-linha.achado { min-height: 48px; }
+.painel-marcado { border: 3px solid #FFC41E; background: #fffbea; }
+.painel-marcado h3 { font-size: 1.25rem; overflow-wrap: anywhere; }
+.painel-marcado .marcado-qtd { font-size: 1.15rem; font-weight: 700; margin: 0.2em 0 0.6em; }
+.marcado-botoes { display: flex; flex-wrap: wrap; gap: 0.6em; }
+.marcado-botoes button { flex: 1 1 12em; min-height: 52px; font-size: 1.05rem; }
+.aviso-grande { font-size: 1.3rem; line-height: 1.4; padding: 1em; }
+.lista-escolha { display: flex; flex-direction: column; gap: 0.5em; max-height: 45vh; overflow-y: auto; margin: 0.6em 0; }
+.escolha-produto { display: flex; flex-direction: column; align-items: flex-start; text-align: left; min-height: 56px; gap: 0.15em; }
+.escolha-produto small { font-size: 1rem; opacity: 0.85; }
+.ajustes-sessao summary { cursor: pointer; font-weight: 700; min-height: 48px; display: flex; align-items: center; }
+.ajustes-sessao ul { margin: 0.3em 0 0.6em 1.1em; padding: 0; }
+.lista-blocos .cartao-item button { width: auto; min-width: 10em; }

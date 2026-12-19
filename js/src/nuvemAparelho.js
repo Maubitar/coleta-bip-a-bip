@@ -1,12 +1,13 @@
 // Lado do computador da loja: parear uma vez, enviar as contagens sozinho, receber a lista de
 // produtos. A contagem continua no IndexedDB (fonte da verdade); aqui só vai uma fotografia dela.
 import { signInAnonymously } from 'firebase/auth';
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, onSnapshot, serverTimestamp } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, onSnapshot, collection, writeBatch, serverTimestamp } from 'firebase/firestore';
 import { abrirNuvem, comPrazo, explicarErro } from './nuvemApp.js';
 import {
   listarSessoes, atualizarSessao, fotografarSessao, medirSessao, medirVendas, obterVendasSessao, getConfig, setConfig, mudarConfig,
-  importarProdutos, contarProdutos,
+  importarProdutos, contarProdutos, obterLogSessao, aplicarCorrecoesDaNuvem,
 } from './db.js';
+import { ajustesDoLog, codificarAjustes } from './ajustes.js';
 import { separarItens, codificarQuantidades, produtosDasLinhas } from './fotografia.js';
 import { codificarVendas, vendasAtivas } from './vendas.js';
 import { nomeDispositivoPadrao, uuid } from './util.js';
@@ -17,7 +18,7 @@ const INTERVALO_ENVIO_MS = 10000;
 const INTERVALO_TIQUE_MS = 2000;
 const INTERVALO_PRESENCA_MS = 60000;
 
-export const situacao = { tipo: 'desligada', pendentes: 0, erro: '', balanco: null, aparelho: null, regrasAntigas: false };
+export const situacao = { tipo: 'desligada', pendentes: 0, erro: '', balanco: null, aparelho: null, regrasAntigas: false, correcoesNuvem: null };
 const TEXTO_REGRAS_ANTIGAS = 'As vendas deste computador ainda NÃO estão chegando ao gestor: as regras do Firestore na nuvem são as antigas. A contagem segue normal. Avise o gestor para publicar as regras novas (GUIA_FIREBASE.md, passo 6).';
 const ESPERA_REGRAS_MS = 5 * 60000;
 let mudou = () => {};
@@ -32,6 +33,8 @@ const ultimoEnvio = new Map();
 let ultimaPresenca = 0;
 let presencaDe = '';
 let cancelar = [];
+const ajustesEnviados = new Map(); // sessão -> versão do registro já enviada
+let ajustesNegadoAte = 0;
 
 export async function iniciarAparelho() {
   nuvem = abrirNuvem('aparelho');
@@ -62,7 +65,85 @@ async function ativar(aparelho) {
 
   const tique = setInterval(sincronizar, INTERVALO_TIQUE_MS);
   cancelar.push(() => clearInterval(tique));
+  cancelar.push(ouvirCorrecoes());
   sincronizar();
+}
+
+// Correções feitas pela gerente (qualquer computador): chegam aqui e passam a valer no próximo bip.
+// Se as regras novas ainda não foram publicadas, fica quieto e tenta de novo mais tarde (não é erro).
+const ESPERA_CORRECOES_MS = 5 * 60000;
+function ouvirCorrecoes() {
+  let parado = false;
+  let tentar = null;
+  const cancelarEste = onSnapshot(collection(nuvem.banco, 'correcoesCodigo'), (snap) => {
+    situacao.correcoesNuvem = true;
+    const lista = snap.docs.map((d) => {
+      const x = d.data({ serverTimestamps: 'estimate' });
+      const quando = x.criadoEm && x.criadoEm.toDate ? x.criadoEm.toDate().toISOString() : new Date().toISOString();
+      return { id: d.id, ean: x.ean, sku: x.sku, descricao: x.descricao, operador: x.operador, dispositivo: x.dispositivo, criadoEm: quando };
+    });
+    // sem internet o que veio do cache só acrescenta: nunca apaga a correção de um computador
+    aplicarCorrecoesDaNuvem(lista, { podeRemover: !snap.metadata.fromCache }).catch((e) => console.warn('correções:', e.message));
+  }, () => {
+    situacao.correcoesNuvem = false;
+    if (!parado) tentar = setTimeout(() => { if (ativo) cancelar.push(ouvirCorrecoes()); }, ESPERA_CORRECOES_MS);
+  });
+  return () => { parado = true; clearTimeout(tentar); cancelarEste(); };
+}
+
+// ---- Correção de código pela gerente (senha criada pelo dono no Painel) ----
+// 'sem-nuvem': computador não ligado · 'nao-liberada': regras novas ainda não publicadas ·
+// 'desligado': o dono desligou o acesso · 'ok'.
+export async function statusGerente() {
+  if (!ativo || !nuvem) return 'sem-nuvem';
+  try {
+    const snap = await comPrazo(getDoc(doc(nuvem.banco, 'gerenteStatus/atual')));
+    return snap.exists() && snap.data().ativo === true ? 'ok' : 'desligado';
+  } catch (e) {
+    if (e.code === 'permission-denied') return 'nao-liberada';
+    throw new Error(explicarErro(e));
+  }
+}
+
+// Confere a senha (hash) sem ler o hash da nuvem: o documento-chave só pode ser gravado se o hash certo.
+export async function provarSenhaGerente(hash) {
+  if (!ativo || !nuvem) throw new Error('Este computador não está ligado à loja.');
+  const uid = nuvem.auth.currentUser.uid;
+  try {
+    await comPrazo(setDoc(doc(nuvem.banco, 'chavesGerente', `${uid}_prova`), { hash, criadoEm: serverTimestamp() }));
+    return true;
+  } catch (e) {
+    if (e.code === 'permission-denied') return false;
+    throw new Error(explicarErro(e));
+  }
+}
+
+// Correção + documento-chave no MESMO lote. Mesmo id nos dois: a regra liga um ao outro.
+export async function gravarCorrecaoGerente({ hash, ean, sku, descricao, operador }) {
+  if (!ativo || !nuvem) throw new Error('Este computador não está ligado à loja.');
+  const uid = nuvem.auth.currentUser.uid;
+  const id = `${uid}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  const dispositivo = nomeDispositivoPadrao().slice(0, 80);
+  const lote = writeBatch(nuvem.banco);
+  lote.set(doc(nuvem.banco, 'chavesGerente', id), { hash, criadoEm: serverTimestamp() });
+  lote.set(doc(nuvem.banco, 'correcoesCodigo', id), {
+    ean: String(ean), sku: String(sku).slice(0, 80), descricao: String(descricao || '').slice(0, 120),
+    operador: String(operador || '').slice(0, 80), dispositivo, criadoEm: serverTimestamp(),
+  });
+  let enviado = true;
+  try {
+    await comPrazo(lote.commit(), 12000);
+  } catch (e) {
+    if (e.code === 'permission-denied') throw Object.assign(new Error('A senha da gerente mudou. Peça a senha nova ao dono.'), { senhaMudou: true });
+    if (e.code !== 'unavailable') throw new Error(explicarErro(e));
+    enviado = false; // sem internet: o SDK entrega sozinho quando voltar
+  }
+  // vale já neste computador (a nuvem confirma e os outros recebem em seguida)
+  await aplicarCorrecoesDaNuvem(
+    [{ id, ean: String(ean), sku: String(sku), descricao: String(descricao || ''), operador, dispositivo, criadoEm: new Date().toISOString() }],
+    { podeRemover: false },
+  );
+  return { id, enviado };
 }
 
 function desativar(motivo) {
@@ -232,6 +313,24 @@ async function passada() {
         if (semVendasNaNuvem) { situacao.erro = TEXTO_REGRAS_ANTIGAS; }
         window.dispatchEvent(new Event('bip:nuvem'));
       });
+  }
+
+  // Ajustes manuais (F2 / marcar item): documento à parte, só com o que foi mexido. Nunca atrasa a contagem.
+  const comAjuste = await getConfig('sessoesComAjuste', {});
+  for (const s of sessoes) {
+    if (!comAjuste[s.id] || !s.balancoId || s.balancoId === 'fora' || ajustesNegadoAte > Date.now()) continue;
+    const medida = await medirSessao(s.id);
+    if (ajustesEnviados.get(s.id) === medida.versao || emVoo.has(`a:${s.id}`)) continue;
+    if (Date.now() - (ultimoEnvio.get(`a:${s.id}`) || 0) < INTERVALO_ENVIO_MS) continue;
+    ultimoEnvio.set(`a:${s.id}`, Date.now());
+    emVoo.set(`a:${s.id}`, Date.now());
+    const lista = ajustesDoLog(await obterLogSessao(s.id));
+    setDoc(doc(nuvem.banco, 'balancos', s.balancoId, 'ajustes', `${uid}_${s.id}`), {
+      uid, sessaoId: s.id, dispositivo: String(s.maquina).slice(0, 80), ajustes: codificarAjustes(lista),
+      versao: medida.versao, atualizadoEm: serverTimestamp(),
+    }).then(() => ajustesEnviados.set(s.id, medida.versao))
+      .catch((e) => { if (e.code === 'permission-denied') ajustesNegadoAte = Date.now() + ESPERA_REGRAS_MS; })
+      .finally(() => emVoo.delete(`a:${s.id}`));
   }
 
   // "estou aqui": quem conta, onde, e quanto ainda falta enviar

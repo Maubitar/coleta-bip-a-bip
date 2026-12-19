@@ -1,4 +1,4 @@
-# Coleta Bip-a-Bip — Pet's Go (3.2)
+# Coleta Bip-a-Bip — Pet's Go (3.3)
 
 Inventário físico por leitura de código de barras. Funciona sem internet e, quando há internet, soma sozinho as contagens de todos os computadores.
 
@@ -12,6 +12,15 @@ Endereço: https://maubitar.github.io/coleta-bip-a-bip/
 4. **Cada computador da loja**: abrir o mesmo endereço e digitar o código. Só na primeira vez. Não precisa importar CSV.
 
 Se a nuvem estiver fora do ar, o app continua funcionando pelo plano B.
+
+## Novidades da 3.3.0
+
+- **A gerente corrige o código na hora, de qualquer computador.** O dono cria a senha da gerente no **Painel ao vivo → Outras ações → Acesso da gerente para corrigir código** (mínimo 6 letras ou números; pode trocar ou desligar). Na nuvem fica só uma "impressão" da senha (SHA-256), nunca a senha. Quando um bip dá **Código desconhecido**, aparece o botão **Gerente: corrigir este código** (o operador pode ignorar). Também há **Corrigir código (gerente)** na tela inicial. A gerente digita a senha (vale 30 minutos naquele computador, com **Sair**), busca o produto por nome ou SKU (sem preço) e confirma **Ligar o código X a NOME (SKU Y)?**.
+- **Todos os computadores recebem a correção.** Os bips antigos do código passam a contar no SKU certo no Painel, no Dashboard e no relatório, e o próximo bip, em qualquer computador, já sai com o nome. Isso funciona mesmo com o Painel em segundo plano ou com o computador do gestor desligado. Com o Painel aberto, a lista dos computadores é republicada em até 1 minuto ("Lista dos computadores atualizada às HH:MM").
+- **Correções feitas** (Painel): código, produto, quem corrigiu, quando e em qual computador, com **Desfazer**. Se o mesmo código for corrigido 2 vezes, vale a mais nova e o Painel avisa.
+- **Marcar um item da lista** (tela de contagem): toque na linha para marcar (fica dourada) e use **Ajustar quantidade**, **Excluir** (pede confirmação) ou, num desconhecido, **Gerente: corrigir este código**. **Procurar na lista** acha qualquer item da sessão por nome, SKU ou código, mesmo os que não cabem na tela. Ajustes e exclusões ficam no registro como ajuste manual e aparecem no Painel ("ajustes manuais: N"). No modo venda (F8) tocar na linha não faz nada.
+- **Desconhecido que já foi reconhecido:** a linha fica verde, "NOME (SKU) — bipado antes da lista; já conta certo no Painel". É só exibição; nada muda na gravação nem no envio.
+- **Atenção — regras do Firestore:** esta versão tem regras novas (`firestore.rules`). **Elas precisam ser publicadas no console** (passo 7 do [GUIA_FIREBASE.md](GUIA_FIREBASE.md)). Enquanto não forem, o botão de correção mostra o aviso amarelo "Correção pela nuvem ainda não liberada: peça ao dono" e todo o resto funciona normalmente.
 
 ## Correção 3.2.1
 
@@ -60,8 +69,10 @@ O balanço roda com a loja aberta. Quando um item **que já foi contado** é ven
 
 | Vai | Nunca vai |
 | --- | --- |
-| Contagem: SKU, quantidade, setor, operador, computador, datas | Custo, preço de venda, margem |
-| Códigos desconhecidos bipados | Estoque do Onepet |
+| Correções de código feitas pela gerente: código de barras, SKU, nome, quem e quando | Senha da gerente (só uma impressão SHA-256 que os computadores da loja não leem) |
+| Ajustes manuais: item, de quanto para quanto, hora | Custo, preço de venda, margem |
+| Contagem: SKU, quantidade, setor, operador, computador, datas | Estoque do Onepet |
+| Códigos desconhecidos bipados | Valor (R$) de qualquer item |
 | Vendas do balanço: SKU, quantidade, nº do cupom e hora | Valor (R$) de qualquer venda |
 | Lista de produtos: SKU, nome, grupo, códigos de barras | Senha do Gerente |
 

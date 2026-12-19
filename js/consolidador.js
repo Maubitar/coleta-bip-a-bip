@@ -1,7 +1,7 @@
 // Gerado automaticamente a partir de js/src/consolidador.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "1d68fa1";
+  var BUILD = "7eabed4";
 
   // js/src/marca.js
   function colocar(seletor, arquivo) {
@@ -1263,6 +1263,7 @@ ${corpo.join("\r\n")}${corpo.length ? "\r\n" : ""}`;
       balanco,
       atualizadoEm: nuvem.atualizadoEm,
       dispositivos: nuvem.dispositivos,
+      ajustes: nuvem.ajustes || [],
       sessoes: [...porId.values()].sort((a, b) => a.inicio < b.inicio ? 1 : -1),
       estoqueManual: zip ? zip.estoqueManual : null,
       zipDeOutroBalanco

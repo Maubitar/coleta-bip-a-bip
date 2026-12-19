@@ -1,8 +1,8 @@
 // Gerado automaticamente a partir de js/src/diagnostico.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var VERSAO = "3.2.1";
-  var BUILD = "1d68fa1";
+  var VERSAO = "3.3.0";
+  var BUILD = "7eabed4";
 
   // js/src/marca.js
   function colocar(seletor, arquivo) {

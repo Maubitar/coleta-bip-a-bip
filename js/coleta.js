@@ -1,7 +1,7 @@
 // Gerado automaticamente a partir de js/src/coleta.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "1d68fa1";
+  var BUILD = "7eabed4";
 
   // js/src/marca.js
   function colocar(seletor, arquivo) {
@@ -106,6 +106,9 @@
 
   // js/src/leitura.js
   var INVISIVEIS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00AD\u200B-\u200F\u2028-\u202E\u2060-\u2064\uFEFF]/g;
+  function chaveTexto(valor) {
+    return String(valor ?? "").replace(INVISIVEIS, "").normalize("NFD").replace(/[\u0300-\u036F]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+  }
   function limparCodigo(valor) {
     let s = String(valor ?? "").replace(INVISIVEIS, "").replace(/\s+/g, "");
     s = s.replace(/^=(?=")/, "");
@@ -301,6 +304,10 @@
     if (new Set(achados.map((r) => r.sku)).size !== 1 || achados.some((r) => r.eanRepetido)) return null;
     return { ...achados[0], viaVariacao: true };
   }
+  async function buscarProdutoPorEanComCorrecao(ean) {
+    const db = await abrirDB();
+    return tx(db, ["produtos", "correcoes"], "readonly", (t) => resolverEan(t, ean));
+  }
   async function criarSessao(sessao) {
     const db = await abrirDB();
     await tx(db, ["sessoes"], "readwrite", async (t) => {
@@ -343,6 +350,16 @@
     return tx(db, ["itens"], "readonly", async (t) => {
       const idx = t.objectStore("itens").index("sessaoId");
       return await reqProm(idx.getAll(IDBKeyRange.only(sessaoId)));
+    });
+  }
+  async function mudarConfig(chave, padrao, mudar) {
+    const db = await abrirDB();
+    return tx(db, ["config"], "readwrite", async (t) => {
+      const store = t.objectStore("config");
+      const atual = await reqProm(store.get(chave));
+      const novo = mudar(atual ? atual.value : padrao);
+      store.put({ key: chave, value: novo });
+      return novo;
     });
   }
   async function identificarCodigoVenda(t, bruto) {
@@ -821,6 +838,27 @@
     else avisar2({ tipo: "erro", texto: "Não consegui ligar. Confira a internet e peça ao gestor um link ou código novo.", repetir: () => ligarPeloLink(codigo, avisar2) });
   }
 
+  // js/src/reconhecer.js
+  function criarResolvedor(produtos = []) {
+    const porCodigo = /* @__PURE__ */ new Map();
+    const repetido = /* @__PURE__ */ new Set();
+    produtos.forEach((p) => {
+      const cod = String(p.ean);
+      if (cod.startsWith("SEM-EAN:")) return;
+      if (porCodigo.has(cod) && porCodigo.get(cod).sku !== p.sku) repetido.add(cod);
+      if (!porCodigo.has(cod)) porCodigo.set(cod, p);
+    });
+    const procurar = (cod) => repetido.has(cod) ? null : porCodigo.get(cod) || null;
+    return (bruto) => {
+      const codigo = limparCodigo(bruto);
+      if (!codigo || porCodigo.size === 0) return null;
+      const exato = procurar(codigo);
+      if (exato) return exato;
+      const achados = variacoesDeCodigo(codigo).map(procurar).filter(Boolean);
+      return achados.length && new Set(achados.map((a) => a.sku)).size === 1 ? achados[0] : null;
+    };
+  }
+
   // js/src/fontes.js
   var CHAVE_CONSOLIDACAO = "consolidacaoAtual";
   async function carregarSessoesDoDispositivo() {
@@ -877,6 +915,7 @@
       balanco,
       atualizadoEm: nuvem.atualizadoEm,
       dispositivos: nuvem.dispositivos,
+      ajustes: nuvem.ajustes || [],
       sessoes: [...porId.values()].sort((a, b) => a.inicio < b.inicio ? 1 : -1),
       estoqueManual: zip ? zip.estoqueManual : null,
       zipDeOutroBalanco
@@ -1098,6 +1137,237 @@
     });
   }
 
+  // js/src/ajustes.js
+  async function ajustarItem(sessaoId, chave, valor, modo, meta) {
+    const resultado = await definirQuantidadeManual(sessaoId, chave, valor, modo, meta);
+    await mudarConfig("sessoesComAjuste", {}, (m) => ({ ...m, [sessaoId]: true }));
+    return resultado;
+  }
+
+  // js/src/gerenteHash.js
+  var PREFIXO_SENHA = "bipabip-gerente-v1:";
+  async function hashDaSenha(senha) {
+    const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(PREFIXO_SENHA + String(senha)));
+    return [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  // js/src/corrigirGerente.js
+  var CHAVE = "bipabip_gerente_liberado";
+  var MINUTOS_LIBERADO = 30;
+  function liberacao() {
+    try {
+      const x = JSON.parse(sessionStorage.getItem(CHAVE) || "null");
+      if (x && x.ate > Date.now()) return x;
+    } catch (_) {
+    }
+    return null;
+  }
+  var liberar = (hash, nome) => sessionStorage.setItem(CHAVE, JSON.stringify({ hash, nome, ate: Date.now() + MINUTOS_LIBERADO * 6e4 }));
+  function sairDoAcessoGerente() {
+    sessionStorage.removeItem(CHAVE);
+  }
+  var botaoSair = () => liberacao() ? '<button data-acao="sair" class="ghost" style="margin-top:0.6em;width:100%">Sair do acesso da gerente</button>' : "";
+  function ligarSair(overlay, fechar) {
+    const b = overlay.querySelector('[data-acao="sair"]');
+    if (b) b.addEventListener("click", () => {
+      sairDoAcessoGerente();
+      fechar(null);
+    });
+  }
+  var aviso = (titulo, html, tipo = "atencao") => abrirModal(`
+  <h3>${titulo}</h3>
+  <div class="aviso-base ${tipo}">${html}</div>
+  <div class="row"><button data-acao="ok" class="primary">Fechar</button></div>
+`, { onAbrir(o, fechar) {
+    const b = o.querySelector('[data-acao="ok"]');
+    b.addEventListener("click", () => fechar(true));
+    b.focus();
+  } });
+  async function etapaSenha(nuvem) {
+    const nomeSalvo = await getConfig("nomeGerente", "");
+    return abrirModal(`
+    <h3>Gerente: corrigir código</h3>
+    <p>Digite a senha da gerente.</p>
+    <div class="field"><label for="gSenha">Senha da gerente</label><input type="password" id="gSenha" autocomplete="off"></div>
+    ${nomeSalvo ? "" : '<div class="field"><label for="gNome">Seu nome (aparece no Painel do dono)</label><input type="text" id="gNome" autocomplete="off"></div>'}
+    <div id="gErro" style="color:var(--danger);font-weight:700"></div>
+    <div class="row"><button data-acao="nao" class="ghost">Cancelar</button><button data-acao="sim" class="primary">Entrar</button></div>
+  `, {
+      onAbrir(overlay, fechar) {
+        const q = (s) => overlay.querySelector(s);
+        const entrar = async () => {
+          const senha = q("#gSenha").value;
+          const nome = (nomeSalvo || (q("#gNome") ? q("#gNome").value : "")).trim();
+          if (!senha) {
+            q("#gErro").textContent = "Digite a senha.";
+            return;
+          }
+          if (!nome) {
+            q("#gErro").textContent = "Digite o seu nome.";
+            return;
+          }
+          q('[data-acao="sim"]').disabled = true;
+          q("#gErro").textContent = "Conferindo…";
+          try {
+            const hash = await hashDaSenha(senha);
+            if (!await nuvem.provarSenhaGerente(hash)) {
+              q("#gErro").textContent = "A senha não confere. Tente de novo.";
+              q('[data-acao="sim"]').disabled = false;
+              return;
+            }
+            if (!nomeSalvo) await setConfig("nomeGerente", nome);
+            liberar(hash, nome);
+            fechar(true);
+          } catch (e) {
+            q("#gErro").textContent = /resposta|internet|conex/i.test(e.message) ? "Sem internet agora. Tente de novo em instantes." : e.message;
+            q('[data-acao="sim"]').disabled = false;
+          }
+        };
+        q('[data-acao="sim"]').addEventListener("click", entrar);
+        q('[data-acao="nao"]').addEventListener("click", () => fechar(null));
+        q("#gSenha").addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter") {
+            ev.preventDefault();
+            entrar();
+          }
+        });
+        q("#gSenha").focus();
+      }
+    });
+  }
+  var etapaCodigo = () => abrirModal(`
+  <h3>Qual é o código de barras?</h3>
+  <p>Bipe o produto aqui ou digite o código.</p>
+  <div class="field"><label for="gCodigo">Código de barras</label><input type="text" id="gCodigo" inputmode="numeric" autocomplete="off" class="leitura-input"></div>
+  <div class="row"><button data-acao="nao" class="ghost">Cancelar</button><button data-acao="sim" class="primary">Continuar</button></div>
+  ${botaoSair()}
+`, {
+    onAbrir(overlay, fechar) {
+      const campo = overlay.querySelector("#gCodigo");
+      const ir = () => {
+        const c = limparCodigo(campo.value);
+        if (c) fechar(c);
+      };
+      overlay.querySelector('[data-acao="sim"]').addEventListener("click", ir);
+      overlay.querySelector('[data-acao="nao"]').addEventListener("click", () => fechar(null));
+      campo.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") {
+          ev.preventDefault();
+          ir();
+        }
+      });
+      ligarSair(overlay, fechar);
+      campo.focus();
+    }
+  });
+  function etapaProduto(codigo, porSku) {
+    return abrirModal(`
+    <h3>Qual é o produto do código ${escapar(codigo)}?</h3>
+    <div class="field"><label for="gBusca">Procurar por nome ou SKU</label><input type="text" id="gBusca" autocomplete="off"></div>
+    <div id="gResultados" class="lista-escolha"></div>
+    <div class="row"><button data-acao="nao" class="ghost">Voltar</button></div>
+    ${botaoSair()}
+  `, {
+      onAbrir(overlay, fechar) {
+        const campo = overlay.querySelector("#gBusca");
+        const alvo = overlay.querySelector("#gResultados");
+        const desenhar = () => {
+          const termo = chaveTexto(campo.value);
+          const achados = termo ? porSku.filter((p) => chaveTexto(p.sku).includes(termo) || chaveTexto(p.descricao).includes(termo)).slice(0, 30) : [];
+          alvo.innerHTML = achados.length ? achados.map((p) => `<button class="escolha-produto" data-sku="${escapar(p.sku)}"><b>${escapar(p.descricao || "(sem nome)")}</b><small>SKU ${escapar(p.sku)}</small></button>`).join("") : `<p class="nota">${termo ? "Nenhum produto encontrado." : "Digite parte do nome ou o SKU."}</p>`;
+        };
+        campo.addEventListener("input", desenhar);
+        alvo.addEventListener("click", (ev) => {
+          const b = ev.target.closest("[data-sku]");
+          if (b) fechar(porSku.find((p) => p.sku === b.dataset.sku));
+        });
+        overlay.querySelector('[data-acao="nao"]').addEventListener("click", () => fechar(null));
+        ligarSair(overlay, fechar);
+        desenhar();
+        campo.focus();
+      }
+    });
+  }
+  var etapaConfirmar = (codigo, produto, jaTem) => abrirModal(`
+  <h3>Ligar o código ${escapar(codigo)} a ${escapar(produto.descricao || "(sem nome)")} (SKU ${escapar(produto.sku)})?</h3>
+  ${jaTem ? `<div class="aviso-base atencao">Este código já está ligado a <b>${escapar(jaTem.descricao || jaTem.sku)}</b> (SKU ${escapar(jaTem.sku)}). Se continuar, passa a valer o novo.</div>` : ""}
+  <div class="row"><button data-acao="nao" class="ghost">Voltar</button><button data-acao="sim" class="primary">Ligar</button></div>
+`, {
+    onAbrir(overlay, fechar) {
+      overlay.querySelector('[data-acao="sim"]').addEventListener("click", () => fechar(true));
+      overlay.querySelector('[data-acao="nao"]').addEventListener("click", () => fechar(false));
+      overlay.querySelector('[data-acao="sim"]').focus();
+    }
+  });
+  async function corrigirCodigoGerente({ codigo = "" } = {}) {
+    const nuvem = window.BipNuvem;
+    if (!nuvem || !nuvem.configurada || !nuvem.situacao.aparelho) {
+      await aviso("Gerente: corrigir código", "Este computador ainda não está ligado à loja. Ligue na tela inicial (código ou link do dono) e tente de novo.");
+      return null;
+    }
+    let status;
+    try {
+      status = await nuvem.statusGerente();
+    } catch (_) {
+      await aviso("Gerente: corrigir código", "Sem internet agora. A correção precisa de internet. Continue bipando: o código fica guardado e dá para corrigir depois.");
+      return null;
+    }
+    if (status === "nao-liberada") {
+      await aviso("Gerente: corrigir código", "<b>Correção pela nuvem ainda não liberada: peça ao dono.</b><br>Pode continuar bipando normalmente.");
+      return null;
+    }
+    if (status === "desligado") {
+      await aviso("Gerente: corrigir código", "<b>O acesso da gerente está desligado.</b> Peça ao dono para criar a senha no Painel.<br>Pode continuar bipando normalmente.");
+      return null;
+    }
+    if (!liberacao() && !await etapaSenha(nuvem)) return null;
+    let ean = limparCodigo(codigo);
+    const produtos = await obterTodosProdutos();
+    const porSku = [...new Map(produtos.map((p) => [p.sku, p])).values()];
+    for (; ; ) {
+      if (!liberacao()) return null;
+      if (!ean) {
+        ean = await etapaCodigo();
+        if (!ean) return null;
+      }
+      if (!/^[A-Za-z0-9._-]{1,40}$/.test(ean)) {
+        await aviso("Código não aceito", `O código <b>${escapar(ean)}</b> tem letras ou símbolos que a correção não aceita (só números, letras, ponto, traço e sublinhado, até 40). Confira se leu direito.`, "erro");
+        if (codigo) return null;
+        ean = "";
+        continue;
+      }
+      const produto = await etapaProduto(ean, porSku);
+      if (!produto) {
+        if (codigo) return null;
+        ean = "";
+        if (!liberacao()) return null;
+        continue;
+      }
+      const jaTem = await buscarProdutoPorEanComCorrecao(ean).catch(() => null);
+      const ok = await etapaConfirmar(ean, produto, jaTem && jaTem.sku !== produto.sku ? jaTem : null);
+      if (!ok) continue;
+      const { hash, nome } = liberacao();
+      try {
+        const r = await nuvem.gravarCorrecaoGerente({ hash, ean, sku: produto.sku, descricao: produto.descricao, operador: nome });
+        liberar(hash, nome);
+        await abrirModal(`
+        <div class="aviso-base ok aviso-grande" role="status"><b>Pronto. Este código agora é ${escapar(produto.descricao || produto.sku)}.</b><br>Os bips anteriores já contam certo no Painel.</div>
+        ${r.enviado ? "" : '<div class="aviso-base atencao">Sem internet agora: a correção vale neste computador e vai para os outros quando a conexão voltar.</div>'}
+        <div class="row"><button data-acao="ok" class="primary">Continuar contando</button></div>
+      `, { onAbrir(o, fechar) {
+          const b = o.querySelector('[data-acao="ok"]');
+          b.addEventListener("click", () => fechar(true));
+          b.focus();
+        } });
+        return { ean, sku: produto.sku, descricao: produto.descricao };
+      } catch (e) {
+        if (e.senhaMudou) sairDoAcessoGerente();
+        await aviso("Não deu para gravar", escapar(e.message || "Tente de novo em instantes."), "erro");
+        return null;
+      }
+    }
+  }
+
   // js/src/coleta.js
   var JANELA_REPETICAO_MS = 1e4;
   var LIMITE_REPETICAO = 15;
@@ -1119,7 +1389,10 @@
   var pilhaDesfazer = [];
   var totalBipsAtivos = 0;
   var chavesComQtd = /* @__PURE__ */ new Set();
+  var chavesDesconhecidas = /* @__PURE__ */ new Set();
   var itemAtualChave = null;
+  var chaveMarcada = null;
+  var resolverLocal = null;
   var historicoLeiturasPorEan = /* @__PURE__ */ new Map();
   var indiceEansConhecidos = [];
   var skusComCodigoRepetido = /* @__PURE__ */ new Set();
@@ -1137,10 +1410,15 @@
         elementosListaItens.delete(chave);
       }
       atualizarListaVazia();
+      if (chave === chaveMarcada) {
+        chaveMarcada = null;
+        document.getElementById("painelMarcado").classList.add("hidden");
+      }
       return;
     }
     const desconhecido = String(chave).startsWith("DESCONHECIDO:");
-    const textoDescricao = desconhecido ? `Desconhecido: ${chave.replace("DESCONHECIDO:", "")}` : item.descricao || `SKU ${item.sku}`;
+    const textoDescricao = textoDaLinha(chave, item);
+    if (chave === chaveMarcada) desenharMarcado(item);
     if (entrada) {
       entrada.elQtd.textContent = `${item.qtd}x`;
       if (elListaItens.firstElementChild !== entrada.linha) {
@@ -1150,7 +1428,7 @@
       return;
     }
     const linha = document.createElement("li");
-    linha.className = "item-lista-linha" + (desconhecido ? " desconhecido" : "");
+    linha.className = "item-lista-linha" + (desconhecido ? " desconhecido" : "") + (chave === chaveMarcada ? " marcado" : "");
     linha.dataset.chave = chave;
     const elQtd = document.createElement("span");
     elQtd.className = "item-lista-qtd";
@@ -1162,7 +1440,8 @@
     linha.appendChild(elQtd);
     linha.appendChild(elDesc);
     elListaItens.insertBefore(linha, elListaItens.firstElementChild);
-    elementosListaItens.set(chave, { linha, elQtd });
+    elementosListaItens.set(chave, { linha, elQtd, elDesc });
+    if (desconhecido) pintarDesconhecido(chave, { linha, elDesc });
     if (elementosListaItens.size > MAX_LINHAS_LISTA) {
       const ultimaLinha = elListaItens.lastElementChild;
       if (ultimaLinha) {
@@ -1171,6 +1450,46 @@
       }
     }
     atualizarListaVazia();
+  }
+  function produtoReconhecido(chave) {
+    if (!String(chave).startsWith("DESCONHECIDO:") || !resolverLocal) return null;
+    return resolverLocal(codigoDoDesconhecido(chave)) || null;
+  }
+  function textoDaLinha(chave, item) {
+    if (!String(chave).startsWith("DESCONHECIDO:")) return item.descricao || `SKU ${item.sku}`;
+    const r = produtoReconhecido(chave);
+    return r ? `${r.descricao || `SKU ${r.sku}`} (${r.sku}) — bipado antes da lista; já conta certo no Painel` : `Desconhecido: ${chave.replace("DESCONHECIDO:", "")}`;
+  }
+  function pintarDesconhecido(chave, { linha, elDesc }) {
+    const r = produtoReconhecido(chave);
+    const texto = r ? `${r.descricao || `SKU ${r.sku}`} (${r.sku}) — bipado antes da lista; já conta certo no Painel` : `Desconhecido: ${chave.replace("DESCONHECIDO:", "")}`;
+    elDesc.textContent = texto;
+    elDesc.title = texto;
+    linha.classList.toggle("desconhecido", !r);
+    linha.classList.toggle("reconhecido", !!r);
+  }
+  function contarDesconhecidos() {
+    let n = 0;
+    chavesDesconhecidas.forEach((c) => {
+      if (!produtoReconhecido(c)) n++;
+    });
+    return n;
+  }
+  async function redesenharDesconhecidos() {
+    elementosListaItens.forEach((entrada, chave) => {
+      if (String(chave).startsWith("DESCONHECIDO:")) pintarDesconhecido(chave, entrada);
+    });
+    if (sessaoAtual) {
+      atualizarContadores();
+      if (itemAtualChave && String(itemAtualChave).startsWith("DESCONHECIDO:")) {
+        const item = (await obterItensSessao(sessaoAtual.id)).find((i) => i.chave === itemAtualChave);
+        if (item) atualizarPainelAtual(item);
+      }
+      if (chaveMarcada) {
+        const item = (await obterItensSessao(sessaoAtual.id)).find((i) => i.chave === chaveMarcada);
+        if (item) desenharMarcado(item);
+      }
+    }
   }
   function atualizarListaVazia() {
     elListaItensVazia.classList.toggle("hidden", elementosListaItens.size > 0);
@@ -1312,6 +1631,10 @@
     itemAtualChave = ultimaLeituraValida ? ultimaLeituraValida.chave : null;
     const itens = await obterItensSessao(sessaoId);
     chavesComQtd = new Set(itens.filter((i) => i.qtd > 0).map((i) => i.chave));
+    chavesDesconhecidas = new Set([...chavesComQtd].filter((c) => String(c).startsWith("DESCONHECIDO:")));
+    chaveMarcada = null;
+    document.getElementById("painelMarcado").classList.add("hidden");
+    await carregarIndiceDaBase();
     limparListaItens();
     const itensPorChave = new Map(itens.filter((i) => i.qtd > 0).map((i) => [i.chave, i]));
     const ordemRecente = [];
@@ -1331,7 +1654,6 @@
     document.getElementById("cardSugestaoEan").classList.add("hidden");
     document.getElementById("painelAtual").classList.remove("alerta-repeticao");
     document.getElementById("avisoRepeticao").classList.add("hidden");
-    await carregarIndiceDaBase();
     document.getElementById("hdrSetor").textContent = sessao.setor;
     document.getElementById("hdrOperador").textContent = sessao.operador;
     document.getElementById("hdrMaquina").textContent = `Dispositivo: ${maquina}`;
@@ -1354,17 +1676,27 @@
   async function carregarIndiceDaBase() {
     const [produtos, correcoes] = await Promise.all([obterTodosProdutos(), listarCorrecoes()]);
     skusComCodigoRepetido = new Set(produtos.filter((p) => p.codigoRepetido).map((p) => p.sku));
+    const daBase = produtos.filter((p) => !p.ean.startsWith("SEM-EAN:")).map((p) => ({ ean: p.ean, sku: p.sku, descricao: p.descricao }));
+    const codigosDaBase = new Set(daBase.map((p) => p.ean));
+    const nomePorSku = new Map(produtos.map((p) => [p.sku, p.descricao]));
     indiceEansConhecidos = [
-      ...produtos.filter((p) => !p.ean.startsWith("SEM-EAN:")).map((p) => ({ ean: p.ean, sku: p.sku, descricao: p.descricao })),
-      ...correcoes.map((c) => ({ ean: c.ean, sku: c.sku, descricao: c.descricao }))
+      ...daBase,
+      // a base tem prioridade (igual ao registrarLeitura); o nome vem do produto atual quando existe
+      ...correcoes.filter((c) => !codigosDaBase.has(c.ean)).map((c) => ({ ean: c.ean, sku: c.sku, descricao: nomePorSku.get(c.sku) || c.descricao }))
     ];
+    resolverLocal = criarResolvedor(indiceEansConhecidos);
   }
   var aguardandoLista = () => indiceEansConhecidos.length === 0;
   var avisarSobreBase = () => renderizarStatusBase([document.getElementById("avisoBaseSessao"), document.getElementById("avisoBaseContagem")], { somenteProblemas: true });
   window.addEventListener("bip:base", async () => {
     await carregarIndiceDaBase();
+    await redesenharDesconhecidos();
     await avisarSobreBase();
     toast("Lista de produtos atualizada pelo gestor.", "");
+  });
+  window.addEventListener("bip:correcoes", async () => {
+    await carregarIndiceDaBase();
+    await redesenharDesconhecidos();
   });
   async function conferirBalanco() {
     const balanco = window.BipNuvem && window.BipNuvem.situacao.aparelho && window.BipNuvem.situacao.balanco;
@@ -1382,6 +1714,7 @@
   function atualizarContadores() {
     document.getElementById("totalBips").textContent = totalBipsAtivos;
     document.getElementById("totalUnicos").textContent = chavesComQtd.size;
+    document.getElementById("totalDesconhecidos").textContent = contarDesconhecidos();
   }
   function marcarPainel(estado) {
     const painel = document.getElementById("painelAtual");
@@ -1390,14 +1723,17 @@
     document.getElementById("painelStatus").textContent = estado === "ok" ? "Produto reconhecido" : estado === "desconhecido" ? aguardandoLista() ? "Aguardando a lista de produtos" : "Código desconhecido" : "";
   }
   function atualizarPainelAtual(item) {
-    const desconhecido = String(item.chave).startsWith("DESCONHECIDO:");
+    const bruto = String(item.chave).startsWith("DESCONHECIDO:");
+    const reconhecido = bruto ? produtoReconhecido(item.chave) : null;
+    const desconhecido = bruto && !reconhecido;
     document.getElementById("painelEan").textContent = item.ean ? `EAN: ${item.ean}` : "";
-    document.getElementById("painelDescricao").textContent = desconhecido ? aguardandoLista() ? "Aguardando a lista de produtos: será reconhecido sozinho" : "EAN não cadastrado na base" : item.descricao || "(sem descrição)";
-    document.getElementById("painelSku").textContent = desconhecido ? `Desconhecido: ${item.chave.replace("DESCONHECIDO:", "")}` : `SKU: ${item.sku}`;
+    document.getElementById("painelDescricao").textContent = reconhecido ? `${reconhecido.descricao || `SKU ${reconhecido.sku}`} — bipado antes da lista; já conta certo no Painel` : desconhecido ? aguardandoLista() ? "Aguardando a lista de produtos: será reconhecido sozinho" : "EAN não cadastrado na base" : item.descricao || "(sem descrição)";
+    document.getElementById("painelSku").textContent = reconhecido ? `SKU: ${reconhecido.sku}` : desconhecido ? `Desconhecido: ${item.chave.replace("DESCONHECIDO:", "")}` : `SKU: ${item.sku}`;
     const qtdEl = document.getElementById("painelQtd");
     qtdEl.textContent = item.qtd;
     qtdEl.classList.toggle("desconhecido", desconhecido);
     marcarPainel(desconhecido ? "desconhecido" : "ok");
+    document.getElementById("btnGerenteCorrigir").classList.toggle("hidden", !desconhecido || aguardandoLista());
     document.getElementById("avisoCodigoRepetido").classList.toggle("hidden", desconhecido || !skusComCodigoRepetido.has(item.sku));
   }
   function verificarRepeticaoAnormal(ean) {
@@ -1406,15 +1742,15 @@
     lista.push(agora);
     historicoLeiturasPorEan.set(ean, lista);
     const painel = document.getElementById("painelAtual");
-    const aviso = document.getElementById("avisoRepeticao");
+    const aviso2 = document.getElementById("avisoRepeticao");
     if (lista.length > LIMITE_REPETICAO) {
       painel.classList.add("alerta-repeticao");
       document.getElementById("painelStatus").textContent = "Leitura repetida — confira";
-      aviso.classList.remove("hidden");
+      aviso2.classList.remove("hidden");
       tocarAlerta();
     } else {
       painel.classList.remove("alerta-repeticao");
-      aviso.classList.add("hidden");
+      aviso2.classList.add("hidden");
     }
   }
   function buscarSugestaoProximaEan(eanDigitado) {
@@ -1449,6 +1785,7 @@
       pilhaDesfazer.push(resultado.logId);
       totalBipsAtivos++;
       if (resultado.novaQtd === 1) chavesComQtd.add(resultado.chave);
+      if (resultado.desconhecido) chavesDesconhecidas.add(resultado.chave);
       itemAtualChave = resultado.chave;
       atualizarPainelAtual({
         chave: resultado.chave,
@@ -1491,7 +1828,7 @@
   elInputLeitura.addEventListener("blur", () => {
     if (!views.contagem.classList.contains("hidden")) {
       setTimeout(() => {
-        if (!(document.activeElement && document.activeElement.hasAttribute("data-livre"))) elInputLeitura.focus();
+        if (!document.querySelector(".modal-overlay") && !(document.activeElement && document.activeElement.hasAttribute("data-livre"))) elInputLeitura.focus();
       }, 50);
     }
   });
@@ -1507,8 +1844,13 @@
       const itens = await obterItensSessao(sessaoAtual.id);
       const item = itens.find((i) => i.chave === resultado.chaveDesfeita);
       const novaQtd = item ? item.qtd : 0;
-      if (novaQtd <= 0) chavesComQtd.delete(resultado.chaveDesfeita);
-      else chavesComQtd.add(resultado.chaveDesfeita);
+      if (novaQtd <= 0) {
+        chavesComQtd.delete(resultado.chaveDesfeita);
+        chavesDesconhecidas.delete(resultado.chaveDesfeita);
+      } else {
+        chavesComQtd.add(resultado.chaveDesfeita);
+        if (String(resultado.chaveDesfeita).startsWith("DESCONHECIDO:")) chavesDesconhecidas.add(resultado.chaveDesfeita);
+      }
       if (resultado.origemOriginal === "bip") totalBipsAtivos--;
       itemAtualChave = resultado.chaveDesfeita;
       if (item) atualizarPainelAtual(item);
@@ -1530,9 +1872,12 @@
       toast("Nenhum item selecionado ainda.", "aviso");
       return;
     }
+    await ajustarQuantidade(itemAtualChave);
+  }
+  async function ajustarQuantidade(chaveItem) {
     if (sugestaoPendente) esconderSugestao();
     const itens = await obterItensSessao(sessaoAtual.id);
-    const item = itens.find((i) => i.chave === itemAtualChave) || { qtd: 0, chave: itemAtualChave };
+    const item = itens.find((i) => i.chave === chaveItem) || { qtd: 0, chave: chaveItem };
     const modoPadrao = sessaoAtual.modoQtdManualPadrao || "substituir";
     const valor = await abrirModal(`
     <h3>Quantidade manual</h3>
@@ -1570,18 +1915,30 @@
       }
     });
     if (!valor || Number.isNaN(valor.valor)) return;
-    const resultado = await definirQuantidadeManual(sessaoAtual.id, itemAtualChave, valor.valor, valor.modo, metaAtual());
-    pilhaDesfazer.push(resultado.logId);
-    const itens2 = await obterItensSessao(sessaoAtual.id);
-    const item2 = itens2.find((i) => i.chave === itemAtualChave);
-    if (item2.qtd > 0) chavesComQtd.add(itemAtualChave);
-    else chavesComQtd.delete(itemAtualChave);
-    atualizarPainelAtual(item2);
-    atualizarContadores();
-    atualizarItemNaLista(itemAtualChave, item2);
+    await aplicarAjuste(chaveItem, valor.valor, valor.modo);
     toast("Quantidade manual aplicada.", "");
   }
-  document.getElementById("btnQtdManual").addEventListener("click", abrirModalQtdManual);
+  async function aplicarAjuste(chaveItem, valor, modo) {
+    const resultado = await ajustarItem(sessaoAtual.id, chaveItem, valor, modo, metaAtual());
+    pilhaDesfazer.push(resultado.logId);
+    const itens2 = await obterItensSessao(sessaoAtual.id);
+    const item2 = itens2.find((i) => i.chave === chaveItem) || { chave: chaveItem, qtd: 0, sku: null, descricao: "", ean: null };
+    if (item2.qtd > 0) {
+      chavesComQtd.add(chaveItem);
+      if (String(chaveItem).startsWith("DESCONHECIDO:")) chavesDesconhecidas.add(chaveItem);
+    } else {
+      chavesComQtd.delete(chaveItem);
+      chavesDesconhecidas.delete(chaveItem);
+    }
+    if (chaveItem === itemAtualChave || !itemAtualChave) {
+      itemAtualChave = chaveItem;
+      atualizarPainelAtual(item2);
+    }
+    atualizarContadores();
+    atualizarItemNaLista(chaveItem, item2);
+    return item2;
+  }
+  document.getElementById("btnQtdManual").addEventListener("click", () => abrirModalQtdManual());
   async function marcarPausa() {
     await registrarMarcador(sessaoAtual.id, "pausa", metaAtual());
     const banner = document.getElementById("bannerPausa");
@@ -1594,12 +1951,16 @@
     if (sugestaoPendente) esconderSugestao();
     const itens = (await obterItensSessao(sessaoAtual.id)).filter((i) => i.qtd !== 0);
     const skus = itens.filter((i) => !String(i.chave).startsWith("DESCONHECIDO:")).sort((a, b) => a.sku.localeCompare(b.sku));
-    const desconhecidos = itens.filter((i) => String(i.chave).startsWith("DESCONHECIDO:"));
+    const todosDesconhecidos = itens.filter((i) => String(i.chave).startsWith("DESCONHECIDO:"));
+    const desconhecidos = todosDesconhecidos.filter((i) => !produtoReconhecido(i.chave));
     document.getElementById("chkTotalSkus").textContent = skus.length;
     document.getElementById("chkTotalUnidades").textContent = skus.reduce((s, i) => s + i.qtd, 0);
     document.getElementById("chkTotalDesconhecidos").textContent = desconhecidos.length;
     document.getElementById("tabelaItens").innerHTML = skus.map((i) => `<tr><td>${i.sku}</td><td>${i.descricao || ""}</td><td>${i.qtd}</td></tr>`).join("") || '<tr><td colspan="3" style="color:var(--text-dim)">Nenhum item contado.</td></tr>';
-    document.getElementById("tabelaDesconhecidos").innerHTML = desconhecidos.map((i) => `<tr><td>${i.ean}</td><td>${i.qtd}</td></tr>`).join("") || '<tr><td colspan="2" style="color:var(--text-dim)">Nenhum desconhecido.</td></tr>';
+    document.getElementById("tabelaDesconhecidos").innerHTML = todosDesconhecidos.map((i) => {
+      const r = produtoReconhecido(i.chave);
+      return `<tr><td>${i.ean}${r ? `<br><small style="color:var(--ok)">já reconhecido: ${String(r.descricao || r.sku).replace(/[<>&]/g, "")} (${r.sku})</small>` : ""}</td><td>${i.qtd}</td></tr>`;
+    }).join("") || '<tr><td colspan="2" style="color:var(--text-dim)">Nenhum desconhecido.</td></tr>';
     mostrarView("finalizacao");
   }
   document.getElementById("btnFinalizar").addEventListener("click", irParaChecagem);
@@ -1854,6 +2215,140 @@
       elInputLeitura.focus();
     }
   }));
+  var nomeDoItem = (chave, item) => String(chave).startsWith("DESCONHECIDO:") ? produtoReconhecido(chave) ? textoDaLinha(chave, item) : `Desconhecido: ${chave.replace("DESCONHECIDO:", "")}` : item.descricao || `SKU ${item.sku}`;
+  var textoUnidades = (n) => `${fmt(n)} ${Number(n) === 1 ? "unidade" : "unidades"}`;
+  function desenharMarcado(item) {
+    if (!chaveMarcada || !item || item.qtd <= 0) return;
+    const bruto = String(chaveMarcada).startsWith("DESCONHECIDO:");
+    const reconhecido = bruto ? produtoReconhecido(chaveMarcada) : null;
+    $("marcadoNome").textContent = nomeDoItem(chaveMarcada, item);
+    $("marcadoQtd").textContent = `${textoUnidades(item.qtd)} nesta contagem`;
+    $("marcadoAvisoDesc").classList.toggle("hidden", !(bruto && !reconhecido));
+    $("btnMarcadoGerente").classList.toggle("hidden", !(bruto && !reconhecido) || aguardandoLista());
+  }
+  function marcarLinhaNaTela(chave) {
+    elementosListaItens.forEach((e2) => e2.linha.classList.remove("marcado"));
+    const e = chave ? elementosListaItens.get(chave) : null;
+    if (e) e.linha.classList.add("marcado");
+  }
+  async function marcarItem(chave) {
+    if (modoVenda || !sessaoAtual) return;
+    const item = (await obterItensSessao(sessaoAtual.id)).find((i) => i.chave === chave && i.qtd > 0);
+    if (!item) {
+      toast("Esse item não está mais na contagem.", "aviso");
+      return;
+    }
+    chaveMarcada = chave;
+    marcarLinhaNaTela(chave);
+    $("painelMarcado").classList.remove("hidden");
+    desenharMarcado(item);
+    $("painelMarcado").scrollIntoView({ block: "nearest" });
+  }
+  function fecharMarcado() {
+    chaveMarcada = null;
+    marcarLinhaNaTela(null);
+    $("painelMarcado").classList.add("hidden");
+    elInputLeitura.focus();
+  }
+  elListaItens.addEventListener("click", (ev) => {
+    const linha = ev.target.closest(".item-lista-linha");
+    if (linha && linha.dataset.chave) marcarItem(linha.dataset.chave);
+  });
+  $("btnMarcadoVoltar").addEventListener("click", fecharMarcado);
+  $("btnMarcadoAjustar").addEventListener("click", async () => {
+    if (!chaveMarcada) return;
+    const chave = chaveMarcada;
+    await ajustarQuantidade(chave);
+    const item = (await obterItensSessao(sessaoAtual.id)).find((i) => i.chave === chave && i.qtd > 0);
+    if (!item) fecharMarcado();
+    else {
+      desenharMarcado(item);
+      elInputLeitura.focus();
+    }
+  });
+  $("btnMarcadoGerente").addEventListener("click", async () => {
+    if (!chaveMarcada) return;
+    await corrigirCodigoGerente({ codigo: codigoDoDesconhecido(chaveMarcada) });
+    if (chaveMarcada) {
+      const item = (await obterItensSessao(sessaoAtual.id)).find((i) => i.chave === chaveMarcada && i.qtd > 0);
+      if (item) desenharMarcado(item);
+    }
+    elInputLeitura.focus();
+  });
+  $("btnGerenteCorrigir").addEventListener("click", async () => {
+    if (!itemAtualChave || !String(itemAtualChave).startsWith("DESCONHECIDO:")) return;
+    await corrigirCodigoGerente({ codigo: codigoDoDesconhecido(itemAtualChave) });
+    elInputLeitura.focus();
+  });
+  $("btnMarcadoExcluir").addEventListener("click", async () => {
+    if (!chaveMarcada) return;
+    const chave = chaveMarcada;
+    const item = (await obterItensSessao(sessaoAtual.id)).find((i) => i.chave === chave && i.qtd > 0);
+    if (!item) {
+      fecharMarcado();
+      return;
+    }
+    const nome = nomeDoItem(chave, item).replace(/[<>&]/g, "");
+    const r = produtoReconhecido(chave);
+    const ok = await abrirModal(`
+    <h3>Excluir ${nome} (${textoUnidades(item.qtd)}) desta contagem?</h3>
+    ${r ? `<div class="aviso-base atencao">Estes bips <b>JÁ contam</b> no produto ${String(r.descricao || r.sku).replace(/[<>&]/g, "")}. Só exclua se as mesmas unidades foram bipadas de novo.</div>` : ""}
+    <div class="row"><button data-acao="nao" class="ghost">Cancelar</button><button data-acao="sim" class="danger">${r ? "Excluir mesmo assim" : "Excluir"}</button></div>
+  `, {
+      onAbrir(overlay, fechar) {
+        overlay.querySelector('[data-acao="sim"]').addEventListener("click", () => fechar(true));
+        overlay.querySelector('[data-acao="nao"]').addEventListener("click", () => fechar(false));
+        overlay.querySelector('[data-acao="nao"]').focus();
+      }
+    });
+    if (!ok) {
+      elInputLeitura.focus();
+      return;
+    }
+    await aplicarAjuste(chave, 0, "substituir");
+    toast(`${nome} excluído desta contagem.`, "");
+    fecharMarcado();
+  });
+  var elProcura = $("inputProcurarLista");
+  var elResultadosProcura = $("resultadosProcura");
+  var temporizadorProcura = null;
+  async function procurarNaLista() {
+    const termo = chaveTexto(elProcura.value);
+    if (!termo || !sessaoAtual) {
+      elResultadosProcura.classList.add("hidden");
+      elResultadosProcura.innerHTML = "";
+      return;
+    }
+    const itens = (await obterItensSessao(sessaoAtual.id)).filter((i) => i.qtd > 0);
+    const achados = itens.filter((i) => {
+      const r = produtoReconhecido(i.chave);
+      return [i.chave, i.sku, i.ean, i.descricao, r && r.descricao, r && r.sku].some((t) => t && chaveTexto(t).includes(termo));
+    }).slice(0, 20);
+    elResultadosProcura.classList.remove("hidden");
+    elResultadosProcura.innerHTML = achados.length ? achados.map((i) => `<li class="item-lista-linha achado" data-achado="${String(i.chave).replace(/"/g, "&quot;")}" tabindex="0"><span class="item-lista-qtd">${fmt(i.qtd)}x</span><span class="item-lista-desc">${String(nomeDoItem(i.chave, i)).replace(/[<>&]/g, "")}</span></li>`).join("") : '<li class="vazio-msg">Nada encontrado na contagem.</li>';
+  }
+  elProcura.addEventListener("input", () => {
+    clearTimeout(temporizadorProcura);
+    temporizadorProcura = setTimeout(procurarNaLista, 150);
+  });
+  elResultadosProcura.addEventListener("click", async (ev) => {
+    const li = ev.target.closest("[data-achado]");
+    if (!li) return;
+    elProcura.value = "";
+    elResultadosProcura.classList.add("hidden");
+    await marcarItem(li.dataset.achado);
+    elInputLeitura.focus();
+  });
+  elProcura.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") {
+      elProcura.value = "";
+      procurarNaLista();
+      elInputLeitura.focus();
+    }
+  });
+  elProcura.addEventListener("blur", () => setTimeout(() => {
+    if (document.activeElement === document.body && !document.querySelector(".modal-overlay") && !views.contagem.classList.contains("hidden")) elInputLeitura.focus();
+  }, 250));
   document.addEventListener("keydown", (ev) => {
     if (views.contagem.classList.contains("hidden")) return;
     if (ev.key === "F2") {
@@ -1871,6 +2366,9 @@
     } else if (ev.key === "Escape" && vendaPendente) {
       ev.preventDefault();
       cancelarVendaPendente();
+    } else if (ev.key === "Escape" && chaveMarcada && !document.querySelector(".modal-overlay")) {
+      ev.preventDefault();
+      fecharMarcado();
     }
   });
   function mostrarAvisoLoja({ tipo, texto, repetir }) {

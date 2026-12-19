@@ -93,7 +93,15 @@
     <div class="card">
       <h2>Sessões</h2>
       <div class="so-celular" id="cartoesSessoes"></div>
-      <div class="tabela-scroll so-tabela"><table class="c5 c6"><thead><tr><th>Setor</th><th>Operador</th><th>Computador</th><th>Situação</th><th>SKUs</th><th>Unidades</th><th>Última leitura</th></tr></thead><tbody id="tSessoes"></tbody></table></div>
+      <div class="tabela-scroll so-tabela"><table class="c5 c6"><thead><tr><th>Setor</th><th>Operador</th><th>Computador</th><th>Situação</th><th>SKUs</th><th>Unidades</th><th>Última leitura</th><th>Ajustes manuais</th></tr></thead><tbody id="tSessoes"></tbody></table></div>
+    </div>
+
+    <div class="card" id="cardCorrecoes">
+      <h2>Correções de código feitas</h2>
+      <p class="nota">Quando um produto tem código de barras diferente do cadastrado, a gerente liga o código ao produto certo no computador da loja. Aqui você vê quem fez e pode desfazer.</p>
+      <div id="avisoCorrecoes"></div>
+      <div id="listaCorrecoes" class="lista-blocos"></div>
+      <p class="nota" id="listaAtualizada"></p>
     </div>
 
     <div class="card">
@@ -133,6 +141,16 @@
         <button id="btnSairConta" class="ghost">Sair da conta do gestor</button>
       </div>
       <p class="nota" id="infoConta"></p>
+    </div>
+
+    <div class="card" id="cardGerente">
+      <h2>Acesso da gerente para corrigir código</h2>
+      <p>A gerente usa uma senha só dela para ligar um código de barras ao produto certo, no computador da loja, sem parar a contagem. Esta senha é diferente da sua.</p>
+      <p id="statusGerente" class="nota"></p>
+      <div class="row">
+        <button id="btnSenhaGerente" class="primary">Criar senha da gerente</button>
+        <button id="btnDesligarGerente" class="ghost hidden">Desligar acesso</button>
+      </div>
     </div>
   </div>
 </div>

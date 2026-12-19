@@ -112,6 +112,24 @@ service cloud.firestore {
           && request.resource.data.versao >= resource.data.versao;
         allow delete: if gestor() || (pareado() && doProprio());
       }
+
+      // Ajustes manuais da contagem (3.3.0): quem mexeu em qual item, de quanto para quanto.
+      // Documento à parte: o formato da fotografia da sessão não muda. Sem preço, sem estoque.
+      match /ajustes/{docId} {
+        allow read: if gestor();
+        allow create, update: if pareado() && docId.matches(request.auth.uid + '_.*')
+          && campos(['uid', 'sessaoId', 'dispositivo', 'ajustes', 'versao', 'atualizadoEm'])
+          && request.resource.data.uid == request.auth.uid
+          && texto(request.resource.data.sessaoId, 80)
+          && texto(request.resource.data.dispositivo, 80)
+          && request.resource.data.versao is int
+          && request.resource.data.atualizadoEm == request.time
+          // só "item|de|para|hora;"
+          && request.resource.data.ajustes is string
+          && request.resource.data.ajustes.size() <= 200000
+          && request.resource.data.ajustes.matches('([^;|]{1,150}[|]-?[0-9]{1,9}([.][0-9]{1,6})?[|]-?[0-9]{1,9}([.][0-9]{1,6})?[|][^;|]{0,40};)*');
+        allow delete: if gestor() || (pareado() && docId.matches(request.auth.uid + '_.*'));
+      }
     }
 
     // Lista de produtos SEM preços e SEM estoque: código interno, nome, grupo e códigos de barras.
@@ -125,6 +143,63 @@ service cloud.firestore {
         && request.resource.data.dados is string
         // exatamente 4 colunas por linha
         && request.resource.data.dados.matches('([^\\t\\n]*\\t[^\\t\\n]*\\t[^\\t\\n]*\\t[^\\t\\n]*\\n)*');
+      allow delete: if gestor();
+    }
+
+    // ---- Correção de código pela gerente (3.3.0) ----
+    // O dono cria uma senha para a gerente. Na nuvem fica só o HASH, em "acessoGerente", que os
+    // computadores da loja NÃO leem. Para gravar uma correção, o computador manda no MESMO lote:
+    //   1) o documento-chave (chavesGerente/<mesmo id>) com o hash da senha digitada;
+    //   2) a correção (correcoesCodigo/<id>).
+    // A regra confere, sem mostrar o hash, que o hash digitado é igual ao do acesso. O documento-chave
+    // também só nasce se o hash estiver certo: é assim que o computador confere a senha ao liberar.
+    // Nada de preço, custo ou estoque: só código de barras, SKU, nome e quem corrigiu.
+    function hashValido(h) { return h is string && h.matches('[0-9a-f]{64}'); }
+    function hashDoAcesso() {
+      return get(/databases/$(database)/documents/acessoGerente/atual).data.hash;
+    }
+    function idDoComputador(id) { return id.matches(request.auth.uid + '_.*'); }
+
+    match /acessoGerente/{doc} {
+      allow read: if gestor();
+      allow create, update: if gestor() && campos(['hash', 'atualizadoEm'])
+        && hashValido(request.resource.data.hash)
+        && request.resource.data.atualizadoEm == request.time;
+      allow delete: if gestor();
+    }
+
+    // Só diz se o acesso está ligado (nunca o hash).
+    match /gerenteStatus/{doc} {
+      allow read: if gestor() || pareado();
+      allow create, update: if gestor() && campos(['ativo', 'atualizadoEm'])
+        && request.resource.data.ativo is bool
+        && request.resource.data.atualizadoEm == request.time;
+      allow delete: if gestor();
+    }
+
+    match /chavesGerente/{id} {
+      allow read: if gestor();
+      allow create, update: if pareado() && idDoComputador(id)
+        && campos(['hash', 'criadoEm'])
+        && hashValido(request.resource.data.hash)
+        && request.resource.data.criadoEm == request.time
+        && request.resource.data.hash == hashDoAcesso();
+      allow delete: if gestor();
+    }
+
+    match /correcoesCodigo/{id} {
+      allow read: if gestor() || pareado();
+      allow create: if pareado() && idDoComputador(id)
+        && campos(['ean', 'sku', 'descricao', 'operador', 'dispositivo', 'criadoEm'])
+        && request.resource.data.ean is string
+        && request.resource.data.ean.matches('[A-Za-z0-9._-]{1,40}')
+        && texto(request.resource.data.sku, 80) && request.resource.data.sku.size() >= 1
+        && texto(request.resource.data.descricao, 120)
+        && texto(request.resource.data.operador, 80)
+        && texto(request.resource.data.dispositivo, 80)
+        && request.resource.data.criadoEm == request.time
+        && existsAfter(/databases/$(database)/documents/chavesGerente/$(id))
+        && getAfter(/databases/$(database)/documents/chavesGerente/$(id)).data.hash == hashDoAcesso();
       allow delete: if gestor();
     }
   }

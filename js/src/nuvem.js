@@ -61,4 +61,11 @@ window.BipNuvem = {
   gerarCodigo: gestor.gerarCodigo,
   removerAparelho: gestor.removerAparelho,
   publicarBase: gestor.publicarBase,
+  // 3.3.0: correção de código pela gerente
+  statusGerente: aparelho.statusGerente,
+  provarSenhaGerente: aparelho.provarSenhaGerente,
+  gravarCorrecaoGerente: aparelho.gravarCorrecaoGerente,
+  definirSenhaGerente: gestor.definirSenhaGerente,
+  desligarAcessoGerente: gestor.desligarAcessoGerente,
+  desfazerCorrecao: gestor.desfazerCorrecao,
 };

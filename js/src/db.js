@@ -215,6 +215,42 @@ export async function obterProdutosComCorrecoes() {
   return extras.length ? [...produtos, ...extras] : produtos;
 }
 
+// Correções feitas pela gerente (nuvem): vão para o mesmo store 'correcoes' que a contagem já
+// consulta. Valem a mais nova por código. Marcadas com origem 'nuvem' para poder sumir quando o dono
+// "desfaz" (as feitas à mão na tela Corrigir Código nunca são apagadas por aqui).
+// lista: [{ id, ean, sku, descricao, operador, dispositivo, criadoEm (texto de data) }]
+export async function aplicarCorrecoesDaNuvem(lista, { podeRemover = true } = {}) {
+  const maisNova = new Map();
+  for (const c of lista) {
+    const atual = maisNova.get(c.ean);
+    if (!atual || String(c.criadoEm) >= String(atual.criadoEm)) maisNova.set(c.ean, c);
+  }
+  const db = await abrirDB();
+  const mudou = await tx(db, ['correcoes'], 'readwrite', async (t) => {
+    const store = t.objectStore('correcoes');
+    const locais = new Map((await reqProm(store.getAll())).map((r) => [r.ean, r]));
+    let alterou = false;
+    for (const c of maisNova.values()) {
+      const local = locais.get(c.ean);
+      if (local && local.origem !== 'nuvem' && String(local.data_correcao) > String(c.criadoEm)) continue; // a feita à mão é mais nova
+      if (local && local.origem === 'nuvem' && local.nuvemId === c.id && local.sku === c.sku && local.descricao === c.descricao) continue;
+      store.put({
+        ean: c.ean, sku: c.sku, descricao: c.descricao || '', data_correcao: c.criadoEm || new Date().toISOString(),
+        operador: c.operador || '', origem: 'nuvem', nuvemId: c.id, computador: c.dispositivo || '',
+      });
+      alterou = true;
+    }
+    if (podeRemover) {
+      for (const local of locais.values()) {
+        if (local.origem === 'nuvem' && !maisNova.has(local.ean)) { store.delete(local.ean); alterou = true; }
+      }
+    }
+    return alterou;
+  });
+  if (mudou) avisar('bip:correcoes');
+  return mudou;
+}
+
 export async function removerCorrecaoEan(ean) {
   const db = await abrirDB();
   return tx(db, ['correcoes'], 'readwrite', async (t) => {

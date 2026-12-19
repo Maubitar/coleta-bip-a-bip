@@ -51,6 +51,7 @@ function atualizarSozinho() {
 window.addEventListener('bip:consolidado', atualizarSozinho);
 window.addEventListener('bip:mudou', atualizarSozinho);
 window.addEventListener('bip:base-importada', atualizarSozinho);
+window.addEventListener('bip:correcoes', atualizarSozinho);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) atualizarSozinho(); }); // correção feita em outra aba
 
 async function carregar() {

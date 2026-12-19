@@ -1,7 +1,7 @@
 // Gerado automaticamente a partir de js/src/config.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "1d68fa1";
+  var BUILD = "7eabed4";
 
   // js/src/marca.js
   function colocar(seletor, arquivo) {

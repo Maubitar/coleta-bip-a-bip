@@ -73,6 +73,7 @@ export async function carregarConsolidadoAutomatico() {
     balanco,
     atualizadoEm: nuvem.atualizadoEm,
     dispositivos: nuvem.dispositivos,
+    ajustes: nuvem.ajustes || [],
     sessoes: [...porId.values()].sort((a, b) => (a.inicio < b.inicio ? 1 : -1)),
     estoqueManual: zip ? zip.estoqueManual : null,
     zipDeOutroBalanco,

@@ -1,7 +1,7 @@
 // Gerado automaticamente a partir de js/src/painel.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "1d68fa1";
+  var BUILD = "7eabed4";
 
   // js/src/marca.js
   function colocar(seletor, arquivo) {
@@ -2298,6 +2298,7 @@ ${corpo.join("\r\n")}${corpo.length ? "\r\n" : ""}`;
       balanco,
       atualizadoEm: nuvem2.atualizadoEm,
       dispositivos: nuvem2.dispositivos,
+      ajustes: nuvem2.ajustes || [],
       sessoes: [...porId.values()].sort((a, b) => a.inicio < b.inicio ? 1 : -1),
       estoqueManual: zip ? zip.estoqueManual : null,
       zipDeOutroBalanco
@@ -2849,8 +2850,9 @@ ${corpo.join("\r\n")}${corpo.length ? "\r\n" : ""}`;
     }));
     $("cartoesSessoes").innerHTML = sessoes.map((s) => `<div class="cartao-item"><div class="cartao-topo"><b>${escapar(s.setor)}</b><span>${escapar(s.status)}${s.fonte === "zip" ? " (.zip)" : ""}</span></div>
     <div class="cartao-grande">${formatarQtd(unidades(s))}<small> unidades</small></div>
-    <div class="cartao-linhas"><span>${escapar(s.operador)} · ${escapar(s.dispositivo)}</span><span>${s.itens.length} produtos · última leitura ${hora(s.ultimaLeitura || s.fim)}</span></div></div>`).join("") || '<p class="nota">Nenhuma sessão neste balanço ainda.</p>';
-    $("tSessoes").innerHTML = sessoes.map((s) => `<tr><td>${escapar(s.setor)}</td><td>${escapar(s.operador)}</td><td>${escapar(s.dispositivo)}</td><td>${escapar(s.status)}${s.fonte === "zip" ? " (.zip)" : ""}</td><td>${s.itens.length}</td><td>${formatarQtd(unidades(s))}</td><td>${hora(s.ultimaLeitura || s.fim)}</td></tr>`).join("") || '<tr><td colspan="7">Nenhuma sessão neste balanço ainda.</td></tr>';
+    <div class="cartao-linhas"><span>${escapar(s.operador)} · ${escapar(s.dispositivo)}</span><span>${s.itens.length} produtos · última leitura ${hora(s.ultimaLeitura || s.fim)}</span></div>${htmlAjustes(s)}</div>`).join("") || '<p class="nota">Nenhuma sessão neste balanço ainda.</p>';
+    $("tSessoes").innerHTML = sessoes.map((s) => `<tr><td>${escapar(s.setor)}</td><td>${escapar(s.operador)}</td><td>${escapar(s.dispositivo)}</td><td>${escapar(s.status)}${s.fonte === "zip" ? " (.zip)" : ""}</td><td>${s.itens.length}</td><td>${formatarQtd(unidades(s))}</td><td>${hora(s.ultimaLeitura || s.fim)}</td><td>${htmlAjustes(s)}</td></tr>`).join("") || '<tr><td colspan="8">Nenhuma sessão neste balanço ainda.</td></tr>';
+    desenharCorrecoes();
     const termo = chaveTexto($("buscaConsolidado").value);
     const linhas = [...porSku.values()].map((l) => ({ ...l, nome: (base.get(l.sku) || {}).descricao || "" })).filter((l) => !termo || chaveTexto(l.sku).includes(termo) || chaveTexto(l.nome).includes(termo)).sort((a, b) => a.sku.localeCompare(b.sku, "pt-BR", { numeric: true }));
     $("tConsolidado").innerHTML = linhas.slice(0, MAX_LINHAS).map((l) => `<tr><td>${escapar(l.sku)}</td><td>${escapar(l.nome)}</td><td>${formatarQtd(l.contado)}</td><td>${l.vendido ? formatarQtd(l.vendido) : "—"}</td><td><b>${formatarQtd(l.total)}</b></td><td>${escapar(textoSetores(l.origem))}</td></tr>`).join("") || '<tr><td colspan="6">Nada contado ainda.</td></tr>';
@@ -2865,6 +2867,84 @@ ${corpo.join("\r\n")}${corpo.length ? "\r\n" : ""}`;
     if (nuvem.gestor.erro) avisos.unshift(nuvem.gestor.erro);
     $("avisosPainel").innerHTML = avisos.length ? `<div class="aviso-base atencao">Vale conferir:<small>${avisos.map(escapar).join("<br>")}</small></div>` : "";
   }
+  function htmlAjustes(s) {
+    const doc = (dados && dados.ajustes ? dados.ajustes : []).find((a) => a.sessaoId === s.id);
+    const lista = doc ? doc.lista : [];
+    if (!lista.length) return '<span class="nota">ajustes manuais: 0</span>';
+    const nome = (chave) => String(chave).startsWith("DESCONHECIDO:") ? `Desconhecido: ${chave.slice(13)}` : (base.get(chave) || {}).descricao || `SKU ${chave}`;
+    return `<details class="ajustes-sessao"><summary>ajustes manuais: ${lista.length}</summary><ul>${lista.map((a) => `<li><b>${escapar(nome(a.chave))}</b>: de ${formatarQtd(a.de)} para ${formatarQtd(a.para)} · ${hora(a.ts)} · ${escapar(s.dispositivo)}</li>`).join("")}</ul></details>`;
+  }
+  function desenharCorrecoes() {
+    const g = nuvem.gestor;
+    const lista = g.correcoes || [];
+    const vezes = /* @__PURE__ */ new Map();
+    lista.forEach((c) => vezes.set(c.ean, (vezes.get(c.ean) || 0) + 1));
+    const repetidos = [...vezes].filter(([, n]) => n > 1).map(([ean]) => ean);
+    $("avisoCorrecoes").innerHTML = g.correcoesLiberadas === false ? '<div class="aviso-base atencao">As regras novas do Firestore ainda não foram publicadas, então a correção pela gerente ainda não funciona. Veja o passo 6 do GUIA_FIREBASE.md.</div>' : repetidos.length ? `<div class="aviso-base atencao">${repetidos.map((e) => `O código ${escapar(e)} foi corrigido ${vezes.get(e)} vezes: confira. Vale a correção mais nova.`).join("<br>")}</div>` : "";
+    const vistos = /* @__PURE__ */ new Set();
+    $("listaCorrecoes").innerHTML = lista.map((c) => {
+      const vale = !vistos.has(c.ean);
+      vistos.add(c.ean);
+      return `<div class="cartao-item"><div class="cartao-topo"><b>${escapar(c.ean)}</b><span>${vale ? "vale" : "substituída por outra mais nova"}</span></div>
+      <div class="cartao-linhas"><span><b>${escapar(c.descricao || "(sem nome)")}</b> · SKU ${escapar(c.sku)}</span><span>Feita por ${escapar(c.operador || "—")} no computador ${escapar(c.dispositivo || "—")} · ${hora(c.criadoEm)}</span></div>
+      <button class="ghost" data-desfazer-correcao="${escapar(c.id)}" data-nome="${escapar(c.ean)}">Desfazer</button></div>`;
+    }).join("") || '<p class="nota">Nenhuma correção feita ainda.</p>';
+    document.querySelectorAll("[data-desfazer-correcao]").forEach((b) => b.addEventListener("click", async () => {
+      if (!await confirmar(`Desfazer a correção do código ${b.dataset.nome}? Ele volta a ser desconhecido, aqui e nos computadores da loja.`)) return;
+      await nuvem.desfazerCorrecao(b.dataset.desfazerCorrecao).then(() => toast("Correção desfeita.", "")).catch(() => toast("Não foi possível desfazer agora.", "erro"));
+    }));
+    const p = g.publicacao;
+    $("listaAtualizada").textContent = p && p.publicadoEm ? `Lista dos computadores atualizada às ${new Date(p.publicadoEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}.` : "";
+    $("statusGerente").textContent = g.correcoesLiberadas === false ? "As regras novas do Firestore ainda não foram publicadas: peça à arquiteta para publicar (GUIA_FIREBASE.md, passo 6). Depois disso você cria a senha aqui." : g.acessoGerente ? "Acesso da gerente: LIGADO. Para trocar a senha, toque em “Trocar senha”." : "Acesso da gerente: DESLIGADO. Crie uma senha para ligar.";
+    $("btnSenhaGerente").textContent = g.acessoGerente ? "Trocar senha" : "Criar senha da gerente";
+    $("btnDesligarGerente").classList.toggle("hidden", !g.acessoGerente);
+  }
+  async function pedirSenhaNova() {
+    return abrirModal(`
+    <h3>Senha da gerente</h3>
+    <p class="nota">Mínimo de 6 caracteres. Só a gerente deve saber. Ela fica guardada de forma embaralhada (ninguém consegue ler).</p>
+    <div class="field"><label for="novaSenhaGerente">Senha</label><input type="password" id="novaSenhaGerente" autocomplete="new-password"></div>
+    <div class="field"><label for="novaSenhaGerente2">Repita a senha</label><input type="password" id="novaSenhaGerente2" autocomplete="new-password"></div>
+    <div id="erroSenhaGerente" style="color:var(--danger);font-weight:700"></div>
+    <div class="row"><button data-acao="nao" class="ghost">Cancelar</button><button data-acao="sim" class="primary">Salvar senha</button></div>
+  `, {
+      onAbrir(overlay, fechar) {
+        const q = (id) => overlay.querySelector(id);
+        const salvar = () => {
+          const a = q("#novaSenhaGerente").value;
+          if (a.length < 6) {
+            q("#erroSenhaGerente").textContent = "A senha precisa ter pelo menos 6 caracteres.";
+            return;
+          }
+          if (a !== q("#novaSenhaGerente2").value) {
+            q("#erroSenhaGerente").textContent = "As duas senhas não são iguais.";
+            return;
+          }
+          fechar(a);
+        };
+        q('[data-acao="sim"]').addEventListener("click", salvar);
+        q('[data-acao="nao"]').addEventListener("click", () => fechar(null));
+        q("#novaSenhaGerente2").addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter") {
+            ev.preventDefault();
+            salvar();
+          }
+        });
+        q("#novaSenhaGerente").focus();
+      }
+    });
+  }
+  $("btnSenhaGerente").addEventListener("click", async () => {
+    const senha = await pedirSenhaNova();
+    if (!senha) return;
+    await nuvem.definirSenhaGerente(senha).then(() => toast("Senha da gerente salva. O acesso está ligado.", "")).catch((e) => toast(e.code === "permission-denied" ? "Ainda não dá: as regras novas do Firestore não foram publicadas." : e.message || "Não foi possível salvar agora.", "erro"));
+    await atualizar();
+  });
+  $("btnDesligarGerente").addEventListener("click", async () => {
+    if (!await confirmar("Desligar o acesso da gerente? Ela não consegue mais corrigir código até você criar outra senha.")) return;
+    await nuvem.desligarAcessoGerente().then(() => toast("Acesso da gerente desligado.", "")).catch(() => toast("Não foi possível desligar agora.", "erro"));
+    await atualizar();
+  });
   function desenharProgresso(progresso, agora) {
     const barra = $("barraGeral");
     if (progresso.pct === null) {
@@ -3026,6 +3106,10 @@ ${corpo.join("\r\n")}${corpo.length ? "\r\n" : ""}`;
   };
   ["bip:consolidado", "bip:nuvem", "bip:mudou"].forEach((e) => window.addEventListener(e, agendar));
   window.addEventListener("bip:base-importada", async () => {
+    await carregarBase();
+    agendar();
+  });
+  window.addEventListener("bip:correcoes", async () => {
     await carregarBase();
     agendar();
   });
