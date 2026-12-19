@@ -6,6 +6,7 @@ import { doc, getDoc, getDocs, setDoc, deleteDoc, collection, onSnapshot } from 
 import { abrirNuvem, comPrazo, explicarErro } from './nuvemApp.js';
 import { getConfig, setConfig, obterTodosProdutos, listarCorrecoes } from './db.js';
 import { linhasOperacionais, decodificarQuantidades } from './fotografia.js';
+import { decodificarVendas } from './vendas.js';
 
 const PRODUTOS_POR_PARTE = 500;
 const LETRAS_CODIGO = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // sem O/0, I/1, L
@@ -121,6 +122,7 @@ function ouvirSessoes() {
         status: x.status, versao: x.versao, ultimaLeitura: x.ultimaLeitura,
         itens: decodificarQuantidades(x.itens).map(([sku, qtd]) => ({ sku, qtd })),
         desconhecidos: decodificarQuantidades(x.desconhecidos).map(([ean, qtd]) => ({ ean, qtd })),
+        vendas: decodificarVendas(x.vendas),
       });
     }
     cache.sessoes = [...porSessao.values()];

@@ -1,7 +1,7 @@
 // Gerado automaticamente a partir de js/src/historico.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "6b59658";
+  var BUILD = "aaa4da1";
 
   // js/src/marca.js
   function colocar(seletor, arquivo) {
@@ -104,9 +104,18 @@
     });
   });
 
+  // js/src/vendas.js
+  var PREFIXO_DESCONHECIDO = "DESCONHECIDO:";
+  var ehDesconhecido = (chave) => String(chave).startsWith(PREFIXO_DESCONHECIDO);
+  var codigoDoDesconhecido = (chave) => String(chave).slice(PREFIXO_DESCONHECIDO.length);
+  function vendasAtivas(registros) {
+    const desfeitos = new Set(registros.filter((r) => r.tipo === "desfazer").map((r) => r.revertsId));
+    return registros.filter((r) => r.tipo === "venda" && !desfeitos.has(r.id));
+  }
+
   // js/src/db.js
   var DB_NAME = "bipabip_db";
-  var DB_VERSION = 2;
+  var DB_VERSION = 3;
   var _dbPromise = null;
   function abrirDB() {
     if (_dbPromise) return _dbPromise;
@@ -137,6 +146,11 @@
         }
         if (!db.objectStoreNames.contains("config")) {
           db.createObjectStore("config", { keyPath: "key" });
+        }
+        if (!db.objectStoreNames.contains("vendas")) {
+          const s = db.createObjectStore("vendas", { keyPath: "id", autoIncrement: true });
+          s.createIndex("sessaoId", "sessaoId", { unique: false });
+          s.createIndex("chave", "chave", { unique: false });
         }
       };
       req.onsuccess = () => resolve(req.result);
@@ -199,6 +213,13 @@
       return await reqProm(idx.getAll(IDBKeyRange.only(sessaoId)));
     });
   }
+  async function obterVendasSessao(sessaoId) {
+    const db = await abrirDB();
+    return tx(db, ["vendas"], "readonly", async (t) => {
+      const todos = await reqProm(t.objectStore("vendas").index("sessaoId").getAll(IDBKeyRange.only(sessaoId)));
+      return todos.sort((a, b) => a.id - b.id);
+    });
+  }
   async function obterLogSessao(sessaoId) {
     const db = await abrirDB();
     return tx(db, ["log"], "readonly", async (t) => {
@@ -217,7 +238,7 @@
   }
   async function excluirSessao(sessaoId, { manterNoConsolidado = false } = {}) {
     const db = await abrirDB();
-    const apagados = await tx(db, ["sessoes", "log", "itens", "config"], "readwrite", async (t) => {
+    const apagados = await tx(db, ["sessoes", "log", "itens", "vendas", "config"], "readwrite", async (t) => {
       if (!manterNoConsolidado) await anotarExclusao(t, [await reqProm(t.objectStore("sessoes").get(sessaoId))]);
       t.objectStore("sessoes").delete(sessaoId);
       const logStore = t.objectStore("log");
@@ -228,7 +249,10 @@
       const itensIdx = itensStore.index("sessaoId");
       const itensIds = await reqProm(itensIdx.getAllKeys(IDBKeyRange.only(sessaoId)));
       itensIds.forEach((id) => itensStore.delete(id));
-      return { logApagados: logIds.length, itensApagados: itensIds.length };
+      const vendasStore = t.objectStore("vendas");
+      const vendasIds = await reqProm(vendasStore.index("sessaoId").getAllKeys(IDBKeyRange.only(sessaoId)));
+      vendasIds.forEach((id) => vendasStore.delete(id));
+      return { logApagados: logIds.length, itensApagados: itensIds.length, vendasApagadas: vendasIds.length };
     });
     avisar();
     return apagados;
@@ -247,6 +271,9 @@
   }
   function limparParaArquivo(texto) {
     return String(texto || "SEM_NOME").normalize("NFD").replace(/[\u0300-\u036F]/g, "").replace(/[^a-zA-Z0-9]+/g, "_").replace(/^_+|_+$/g, "").toUpperCase() || "SEM_NOME";
+  }
+  function escapar(texto) {
+    return String(texto ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
 
   // js/src/ui.js
@@ -425,11 +452,22 @@
       ["ean", "qtd"],
       desconhecidos.map((i) => ({ ean: i.ean, qtd: i.qtd }))
     );
-    const zip = criarZip([
+    const arquivos = [
       { nome: `${base}_sessao.csv`, conteudo: csvSessao },
       { nome: `${base}_log.csv`, conteudo: csvLog },
       { nome: `${base}_desconhecidos.csv`, conteudo: csvDesconhecidos }
-    ]);
+    ];
+    const vendas = vendasAtivas(await obterVendasSessao(sessao.id));
+    if (vendas.length) {
+      arquivos.push({
+        nome: `${base}_vendas.csv`,
+        conteudo: gerarCSV(
+          ["ts", "sku_ou_desconhecido", "qtd", "cupom", "setor", "operador", "dispositivo", "sessao_id"],
+          vendas.map((v) => ({ ts: new Date(v.ts).toISOString(), sku_ou_desconhecido: v.chave, qtd: v.qtd, cupom: v.cupom || "", setor: sessao.setor, operador: sessao.operador, dispositivo: sessao.maquina, sessao_id: sessao.id }))
+        )
+      });
+    }
+    const zip = criarZip(arquivos);
     baixarArquivoBlob(`${base}.zip`, zip);
   }
   function baixarArquivoBlob(nome, blob) {
@@ -597,6 +635,8 @@
     const skus = itens.filter((i) => !String(i.chave).startsWith("DESCONHECIDO:")).sort((a, b) => a.sku.localeCompare(b.sku));
     const desconhecidos = itens.filter((i) => String(i.chave).startsWith("DESCONHECIDO:"));
     const log = await obterLogSessao(sessaoId);
+    const vendasTodas = (await obterVendasSessao(sessaoId)).filter((v) => v.tipo === "venda");
+    const valem = new Set(vendasAtivas(await obterVendasSessao(sessaoId)).map((v) => v.id));
     document.getElementById("detalheResumo").innerHTML = `
     <h2>${sessao.setor} — ${sessao.operador}</h2>
     <span class="pill ${sessao.status}">${sessao.status}</span>
@@ -609,6 +649,8 @@
     document.getElementById("detalheItens").innerHTML = skus.map((i) => `<tr><td>${i.sku}</td><td>${i.descricao || ""}</td><td>${i.qtd}</td></tr>`).join("") || '<tr><td colspan="3" style="color:var(--text-dim)">Nenhum item.</td></tr>';
     document.getElementById("detalheDesconhecidos").innerHTML = desconhecidos.map((i) => `<tr><td>${i.ean}</td><td>${i.qtd}</td></tr>`).join("") || '<tr><td colspan="2" style="color:var(--text-dim)">Nenhum desconhecido.</td></tr>';
     document.getElementById("detalheLog").innerHTML = log.map((r) => `<tr><td>${formatarDataHora(r.ts)}</td><td>${r.chave || "—"}</td><td>${r.delta}</td><td>${r.origem}${r.viaVariacao ? " (variação do zero à esquerda)" : ""}</td></tr>`).join("") || '<tr><td colspan="4" style="color:var(--text-dim)">Sem eventos.</td></tr>';
+    document.getElementById("cardDetalheVendas").classList.toggle("hidden", vendasTodas.length === 0);
+    document.getElementById("detalheVendas").innerHTML = vendasTodas.map((v) => `<tr><td>${formatarDataHora(new Date(v.ts).toISOString())}</td><td>${escapar(v.operador)}</td><td>${escapar(v.maquina)}</td><td>${escapar(ehDesconhecido(v.chave) ? `Desconhecido: ${codigoDoDesconhecido(v.chave)}` : `${v.sku} ${v.descricao || ""}`)}</td><td>−${v.qtd}</td><td>${escapar(v.cupom || "—")}</td><td>${valem.has(v.id) ? "vale" : "desfeita"}</td></tr>`).join("");
     viewLista.classList.add("hidden");
     viewDetalhe.classList.remove("hidden");
   }

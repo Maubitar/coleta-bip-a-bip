@@ -93,6 +93,31 @@ await teste('itens como objeto com custo', false, setDoc(doc(pc1, 'balancos/B1/s
 await teste('base com 5a coluna (custo)', false, setDoc(doc(gestor, 'baseParte/v_0'), { versao: 'v', n: 0, dados: '1\tA\tG\t789\t12,50\n' }));
 await teste('coleção qualquer com custo', false, setDoc(doc(gestor, 'precos/1'), { custo: 1 }));
 
+console.log('\n— venda durante o balanço (3.1.0)');
+const vendas = '1001|2|CUP100|1765000000000;1002|1||1765000001000;DESCONHECIDO%3a789|1|A-7|1765000002000;';
+await teste('sessão com vendas (SKU|qtd|cupom|hora)', true, setDoc(doc(pc1, 'balancos/B1/sessoes/PC1_v1'), sessao('PC1', { vendas, vendasVersao: 3 })));
+await teste('reenviar as mesmas vendas (sem duplicar)', true, setDoc(doc(pc1, 'balancos/B1/sessoes/PC1_v1'), sessao('PC1', { vendas, vendasVersao: 3 })));
+await teste('venda com quantidade decimal (peso)', true, setDoc(doc(pc1, 'balancos/B1/sessoes/PC1_v2'), sessao('PC1', { vendas: '1001|0.75||1765000000000;', vendasVersao: 1 })));
+await teste('sessão sem vendas (como na 3.0.x)', true, setDoc(doc(pc1, 'balancos/B1/sessoes/PC1_v3'), sessao('PC1')));
+await teste('vendas vazias (todas desfeitas)', true, setDoc(doc(pc1, 'balancos/B1/sessoes/PC1_v4'), sessao('PC1', { vendas: '', vendasVersao: 4 })));
+const muitas = Array.from({ length: 5000 }, (_, i) => `${100000 + i}|1|CUP${i}|${1765000000000 + i};`).join('');
+await teste(`5.000 vendas numa sessão (${Math.round(muitas.length / 1024)} KB)`, true, setDoc(doc(pc1, 'balancos/B1/sessoes/PC1_v5'), sessao('PC1', { vendas: muitas, vendasVersao: 5000 })));
+await teste('PC grava vendas no nome de outro', false, setDoc(doc(pc1, 'balancos/B1/sessoes/PC2_v1'), sessao('PC1', { vendas, vendasVersao: 3 })));
+await teste('PC2 sobrescreve vendas do PC1', false, setDoc(doc(pc2, 'balancos/B1/sessoes/PC1_v1'), sessao('PC2', { vendas, vendasVersao: 3 })));
+await teste('PC lê as vendas das sessões', false, getDocs(collection(pc1, 'balancos/B1/sessoes')));
+await teste('gestor lê as vendas', true, getDoc(doc(gestor, 'balancos/B1/sessoes/PC1_v1')));
+await teste('vendas com preço (5º campo)', false, setDoc(doc(pc1, 'balancos/B1/sessoes/PC1_vf'), sessao('PC1', { vendas: '1001|2|CUP100|1765000000000|12.50;', vendasVersao: 1 })));
+await teste('vendas com preço no lugar da quantidade (1001|12,50)', false, setDoc(doc(pc1, 'balancos/B1/sessoes/PC1_vf'), sessao('PC1', { vendas: '1001|12,50|CUP|1765000000000;', vendasVersao: 1 })));
+await teste('vendas sem a hora (3 campos)', false, setDoc(doc(pc1, 'balancos/B1/sessoes/PC1_vf'), sessao('PC1', { vendas: '1001|2|CUP;', vendasVersao: 1 })));
+await teste('vendas com hora que não é número', false, setDoc(doc(pc1, 'balancos/B1/sessoes/PC1_vf'), sessao('PC1', { vendas: '1001|2|CUP|ontem;', vendasVersao: 1 })));
+await teste('vendas como objeto com custo', false, setDoc(doc(pc1, 'balancos/B1/sessoes/PC1_vf'), sessao('PC1', { vendas: { 1001: { qtd: 2, custo: 12.5 } }, vendasVersao: 1 })));
+await teste('vendas como lista', false, setDoc(doc(pc1, 'balancos/B1/sessoes/PC1_vf'), sessao('PC1', { vendas: [{ sku: '1001', qtd: 2 }], vendasVersao: 1 })));
+await teste('vendas sem o ";" final', false, setDoc(doc(pc1, 'balancos/B1/sessoes/PC1_vf'), sessao('PC1', { vendas: '1001|2|CUP|1765000000000', vendasVersao: 1 })));
+await teste('vendasVersao que não é número', false, setDoc(doc(pc1, 'balancos/B1/sessoes/PC1_vf'), sessao('PC1', { vendas, vendasVersao: 'x' })));
+for (const campo of ['custoVenda', 'precoVenda', 'estoqueOnepet', 'vendasValor', 'totalVendido', 'margem']) {
+  await teste(`sessão com vendas e o campo "${campo}"`, false, setDoc(doc(pc1, 'balancos/B1/sessoes/PC1_vf'), sessao('PC1', { vendas, vendasVersao: 3, [campo]: 12.5 })));
+}
+
 console.log('\n— lista de produtos');
 const parte = Array.from({ length: 500 }, (_, i) => `${1000 + i}\tRação Premium para Cães Adultos Sabor Carne e Arroz 15kg ${i}\tALIMENTAÇÃO\t7891234567${String(i).padStart(3, '0')},17891234567${String(i).padStart(3, '0')}\n`).join('');
 await teste(`gestor publica parte com 500 produtos (${Math.round(parte.length / 1024)} KB)`, true, setDoc(doc(gestor, 'baseParte/v1_0'), { versao: 'v1', n: 0, dados: parte }));

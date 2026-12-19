@@ -9,6 +9,7 @@ import { obterStatusBase, htmlStatusBase } from './statusBase.js';
 import { formatarMoeda, formatarDataHora, baixarArquivo, carimboArquivo, escapar as esc } from './util.js';
 import { toast } from './ui.js';
 import { mostrarAvisoValores } from './avisoValores.js';
+import { mostrarBlocoVendas } from './listaVendas.js';
 
 const MAX_PRIORIDADE_TELA = 500;
 const MAX_PRIORIDADE_IMPRESSAO = 50;
@@ -135,8 +136,9 @@ async function renderizar() {
   const estranhos = avisosContagem(sessoes, produtos);
   if (fonte === 'automatico' && automatico.zipDeOutroBalanco) estranhos.push(`${automatico.zipDeOutroBalanco} arquivo(s) .zip de um balanço anterior ficaram de fora.`);
   if (estranhos.length) avisos += `<div class="aviso-base atencao">Vale conferir:<small>${estranhos.map(esc).join('<br>')}</small></div>`;
-  $('avisos').innerHTML = `${avisos}<div id="avisoValoresTopo"></div>`;
+  $('avisos').innerHTML = `${avisos}<div id="blocoVendasTopo"></div><div id="avisoValoresTopo"></div>`;
   if (!temAlgo) return;
+  mostrarBlocoVendas([$('blocoVendasTopo')], r);
   await mostrarAvisoValores([$('avisoValoresTopo'), $('avisoValoresPrioridade')], r, produtos);
 
   $('seloParcial').classList.toggle('hidden', !r.parcial);
@@ -258,6 +260,12 @@ function csvDashboard() {
   prioridades(r, { incluirNaoContados: $('checkNaoContados').checked })
     .forEach((d) => l.push([d.sku, d.descricao, d.qtdContada, d.qtdSistema, d.diffQtd, reais(d.diffValor), d.setores]));
 
+  if (r.vendas.vendas.length) {
+    l.push([], ['VENDAS DURANTE O BALANÇO (Final = Contado − Vendido)'], ['SKU', 'Descrição', 'Contado', 'Vendido', 'Final', 'Cupons']);
+    r.vendas.vendas.forEach((d) => l.push([d.sku, d.nome, d.contado, d.vendido, d.final, d.cupons.join(' / ')]));
+    l.push([], ['VENDAS MAIORES QUE A CONTAGEM'], ['SKU', 'Descrição', 'Contado', 'Vendido', 'Diferença']);
+    r.vendas.maiores.forEach((d) => l.push([d.sku, d.nome, d.contado, d.vendido, d.diferenca]));
+  }
   l.push([], ['CONTADOS SEM CUSTO'], ['SKU', 'Descrição', 'Qtd']);
   r.semCusto.forEach((d) => l.push([d.sku, d.descricao, d.qtd]));
   l.push([], ['CONTADOS SEM PREÇO DE VENDA'], ['SKU', 'Descrição', 'Qtd']);

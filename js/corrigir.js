@@ -1,7 +1,7 @@
 // Gerado automaticamente a partir de js/src/corrigir.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "6b59658";
+  var BUILD = "aaa4da1";
 
   // js/src/marca.js
   function colocar(seletor, arquivo) {
@@ -123,7 +123,7 @@
 
   // js/src/db.js
   var DB_NAME = "bipabip_db";
-  var DB_VERSION = 2;
+  var DB_VERSION = 3;
   var _dbPromise = null;
   function abrirDB() {
     if (_dbPromise) return _dbPromise;
@@ -154,6 +154,11 @@
         }
         if (!db.objectStoreNames.contains("config")) {
           db.createObjectStore("config", { keyPath: "key" });
+        }
+        if (!db.objectStoreNames.contains("vendas")) {
+          const s = db.createObjectStore("vendas", { keyPath: "id", autoIncrement: true });
+          s.createIndex("sessaoId", "sessaoId", { unique: false });
+          s.createIndex("chave", "chave", { unique: false });
         }
       };
       req.onsuccess = () => resolve(req.result);

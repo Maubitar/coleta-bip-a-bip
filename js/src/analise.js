@@ -7,6 +7,7 @@
 // estoqueManual: Map sku -> qtd (arquivo que substitui a coluna Estoque), ou null
 import { formatarMoeda } from './util.js';
 import { chaveTexto } from './leitura.js';
+import { aplicarVendas, listasDeVendas } from './vendas.js';
 
 export const formatarQtd = (n) => (Number(n) || 0).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
 export const formatarPct = (n) => `${(Number(n) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
@@ -38,8 +39,34 @@ function acumular(mapa, nome, item) {
 
 const porValor = (mapa) => [...mapa.values()].sort((a, b) => b.custo - a.custo || compararSku(a.nome, b.nome));
 
-export function analisar({ sessoes, produtos = [], desconhecidos = [], estoqueManual = null }) {
+// As duas listas de venda (e o total vendido), com nome e códigos de barras da base.
+function resumoDeVendas(descontado, base, produtos, desconhecidosContados, nomesContados = new Map()) {
+  const codigosPorSku = new Map();
+  produtos.forEach((p) => { if (!String(p.ean).startsWith('SEM-EAN:')) codigosPorSku.set(p.sku, [...(codigosPorSku.get(p.sku) || []), p.ean]); });
+  const descricoes = new Map();
+  descontado.vendido.forEach((v, sku) => {
+    const info = base.get(sku);
+    descricoes.set(sku, { descricao: (info && info.descricao) || nomesContados.get(sku) || '', grupoLinha: (info && info.grupoLinha) || '', codigos: (codigosPorSku.get(sku) || []).join(' / ') });
+  });
+  const resumo = listasDeVendas(descontado, descricoes, desconhecidosContados);
+  resumo.unidades = resumo.vendas.reduce((a, l) => a + l.vendido, 0);
+  return resumo;
+}
+
+// Para o Painel ao vivo: o mesmo resumo, a partir das sessões. Devolve também o que já foi descontado.
+export function resumirVendas(sessoes, produtos = [], desconhecidos = []) {
+  const descontado = aplicarVendas(sessoes);
+  const contados = new Map();
+  desconhecidos.forEach((d) => contados.set(d.ean, (contados.get(d.ean) || 0) + d.qtd));
+  return { descontado, vendas: resumoDeVendas(descontado, mapaBase(produtos), produtos, contados) };
+}
+
+export function analisar({ sessoes: sessoesBrutas, produtos = [], desconhecidos = [], estoqueManual = null }) {
   const base = mapaBase(produtos);
+  // Venda durante o balanço: Final = Contado − Vendido (por SKU, todas as sessões). Daqui para a
+  // frente 'qtd' de cada item já é o Final; 'bruto' guarda o que foi contado.
+  const descontado = aplicarVendas(sessoesBrutas);
+  const sessoes = descontado.sessoes;
   const porSku = new Map();
   const porSetor = new Map();
   const porGrupo = new Map();
@@ -48,10 +75,12 @@ export function analisar({ sessoes, produtos = [], desconhecidos = [], estoqueMa
 
   sessoes.forEach((s) => {
     s.itens.forEach((i) => {
-      if (!i.sku || !i.qtd) return;
+      if (!i.sku || !i.bruto) return;
       const info = base.get(i.sku);
-      const custo = i.valorTotalCusto || 0;
-      const venda = i.valorTotalVenda || 0;
+      // o valor em R$ acompanha a quantidade Final (preço unitário × Final)
+      const fator = i.bruto ? i.qtd / i.bruto : 1;
+      const custo = (i.valorTotalCusto || 0) * fator;
+      const venda = (i.valorTotalVenda || 0) * fator;
       // Margem só entra quando o item tem custo E venda — senão ela ficaria inflada.
       const temMargem = custo > 0 && venda > 0;
       const item = { qtd: i.qtd, custo, venda, margem: temMargem ? venda - custo : 0 };
@@ -69,11 +98,14 @@ export function analisar({ sessoes, produtos = [], desconhecidos = [], estoqueMa
 
       const linha = porSku.get(i.sku) || {
         sku: i.sku, descricao: (info && info.descricao) || i.descricao || '', grupoLinha: (info && info.grupoLinha) || '',
-        naBase: !!info, codigoRepetido: !!(info && info.codigoRepetido), qtd: 0, custoTotal: 0, vendaTotal: 0, setores: new Map(),
+        naBase: !!info, codigoRepetido: !!(info && info.codigoRepetido), qtd: 0, contado: 0, vendido: descontado.vendido.get(i.sku) || 0, custoTotal: 0, vendaTotal: 0, setores: new Map(),
       };
       linha.qtd += i.qtd;
+      linha.contado += i.bruto;
       linha.custoTotal += custo;
       linha.vendaTotal += venda;
+      if (i.custoUnit > 0) linha.custoUnitBase = i.custoUnit;
+      if (i.vendaUnit > 0) linha.vendaUnitBase = i.vendaUnit;
       // origem visível de cada quantidade: setor e computador
       const origem = s.dispositivo ? `${s.setor} [${s.dispositivo}]` : s.setor;
       linha.setores.set(origem, (linha.setores.get(origem) || 0) + i.qtd);
@@ -82,10 +114,11 @@ export function analisar({ sessoes, produtos = [], desconhecidos = [], estoqueMa
   });
 
   porSku.forEach((l) => {
-    l.custoUnit = l.qtd ? l.custoTotal / l.qtd : 0;
-    l.vendaUnit = l.qtd ? l.vendaTotal / l.qtd : 0;
-    l.semCusto = !(l.custoTotal > 0);
-    l.semVenda = !(l.vendaTotal > 0);
+    // com Final 0 não dá para tirar o preço unitário do total: usa o que a base informou
+    l.custoUnit = l.qtd ? l.custoTotal / l.qtd : (l.custoUnitBase || 0);
+    l.vendaUnit = l.qtd ? l.vendaTotal / l.qtd : (l.vendaUnitBase || 0);
+    l.semCusto = !(l.custoUnit > 0);
+    l.semVenda = !(l.vendaUnit > 0);
   });
 
   totais.skus = porSku.size;
@@ -154,9 +187,20 @@ export function analisar({ sessoes, produtos = [], desconhecidos = [], estoqueMa
 
   const eans = new Map();
   desconhecidos.forEach((d) => eans.set(d.ean, (eans.get(d.ean) || 0) + d.qtd));
+  const desconhecidosContados = new Map(eans);
+  descontado.vendido.forEach((v, chave) => {
+    if (!chave.startsWith('DESCONHECIDO:')) return;
+    const ean = chave.slice('DESCONHECIDO:'.length);
+    const c = eans.get(ean) || 0;
+    if (c > 0) eans.set(ean, Math.max(c - v, 0));
+  });
   const listaDesconhecidos = [...eans.entries()].filter(([, qtd]) => qtd).map(([ean, qtd]) => ({ ean, qtd })).sort((a, b) => b.qtd - a.qtd || compararSku(a.ean, b.ean));
 
+  // listas "Vendas durante o balanço" e "Vendas maiores que a contagem" (sem valores em R$)
+  const vendasResumo = resumoDeVendas(descontado, base, produtos, desconhecidosContados, new Map([...porSku].map(([sku, l]) => [sku, l.descricao])));
+
   return {
+    vendas: vendasResumo,
     totais,
     porSku,
     porSetor: porValor(porSetor),
@@ -230,6 +274,9 @@ export function textoResumo(r, { sessoes = 0, fonte = '' } = {}) {
     linhas.push(`- Cobertura: ${r.cobertura.skusContados} de ${r.cobertura.skusBase} SKUs da base (${formatarPct(r.cobertura.pctSkus)}); ${formatarPct(r.cobertura.pctValor)} do valor de custo da base; faltam ${r.cobertura.faltam}`);
   } else {
     linhas.push('- Cobertura: base de produtos não importada neste computador.');
+  }
+  if (r.vendas && r.vendas.vendas.length) {
+    linhas.push(`- Venda durante o balanço: ${formatarQtd(r.vendas.unidades)} unidade(s) de ${r.vendas.vendas.length} produto(s) descontadas (Final = Contado − Vendido); ${r.vendas.maiores.length} com venda maior que a contagem`);
   }
   linhas.push(`- EANs desconhecidos: ${r.desconhecidos.distintos} (${formatarQtd(r.desconhecidos.unidades)} unidades, fora do valor)`);
   linhas.push(`- Itens contados sem custo: ${r.semCusto.length} · sem preço de venda: ${r.semVenda.length}`);

@@ -1,7 +1,7 @@
 // Gerado automaticamente a partir de js/src/config.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "6b59658";
+  var BUILD = "aaa4da1";
 
   // js/src/marca.js
   function colocar(seletor, arquivo) {
@@ -311,7 +311,7 @@
 
   // js/src/db.js
   var DB_NAME = "bipabip_db";
-  var DB_VERSION = 2;
+  var DB_VERSION = 3;
   var _dbPromise = null;
   function abrirDB() {
     if (_dbPromise) return _dbPromise;
@@ -342,6 +342,11 @@
         }
         if (!db.objectStoreNames.contains("config")) {
           db.createObjectStore("config", { keyPath: "key" });
+        }
+        if (!db.objectStoreNames.contains("vendas")) {
+          const s = db.createObjectStore("vendas", { keyPath: "id", autoIncrement: true });
+          s.createIndex("sessaoId", "sessaoId", { unique: false });
+          s.createIndex("chave", "chave", { unique: false });
         }
       };
       req.onsuccess = () => resolve(req.result);
@@ -424,7 +429,7 @@
   }
   async function exportarBancoCompleto() {
     const db = await abrirDB();
-    const nomes = ["produtos", "correcoes", "sessoes", "log", "itens", "config"];
+    const nomes = ["produtos", "correcoes", "sessoes", "log", "itens", "vendas", "config"];
     return tx(db, nomes, "readonly", async (t) => {
       const saida = {};
       for (const nome of nomes) {

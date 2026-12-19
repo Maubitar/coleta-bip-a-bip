@@ -1,7 +1,7 @@
 // Gerado automaticamente a partir de js/src/coleta.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "6b59658";
+  var BUILD = "aaa4da1";
 
   // js/src/marca.js
   function colocar(seletor, arquivo) {
@@ -118,9 +118,57 @@
     return [];
   }
 
+  // js/src/vendas.js
+  var PREFIXO_DESCONHECIDO = "DESCONHECIDO:";
+  var ehDesconhecido = (chave) => String(chave).startsWith(PREFIXO_DESCONHECIDO);
+  var codigoDoDesconhecido = (chave) => String(chave).slice(PREFIXO_DESCONHECIDO.length);
+  var arredondar = (n) => Math.round(Number(n) * 1e3) / 1e3;
+  function limparCupom(valor) {
+    return String(valor ?? "").replace(/[^\p{L}\p{N} ._/-]/gu, "").replace(/\s+/g, " ").trim().slice(0, 30);
+  }
+  function lerQuantidadeVenda(valor) {
+    const s = String(valor ?? "").trim().replace(",", ".");
+    if (!/^\d{1,9}(\.\d{1,3})?$/.test(s)) return null;
+    const n = Number(s);
+    return n > 0 ? n : null;
+  }
+  function vendasAtivas(registros) {
+    const desfeitos = new Set(registros.filter((r) => r.tipo === "desfazer").map((r) => r.revertsId));
+    return registros.filter((r) => r.tipo === "venda" && !desfeitos.has(r.id));
+  }
+  function aplicarVendas(sessoes) {
+    const vendido = /* @__PURE__ */ new Map();
+    const registros = [];
+    sessoes.forEach((s) => (s.vendas || []).forEach((v) => {
+      vendido.set(v.chave, arredondar((vendido.get(v.chave) || 0) + v.qtd));
+      registros.push({ ...v, sessaoId: s.id, setor: s.setor, operador: s.operador, dispositivo: s.dispositivo });
+    }));
+    const contado = /* @__PURE__ */ new Map();
+    sessoes.forEach((s) => s.itens.forEach((i) => {
+      if (i.sku && i.qtd) contado.set(i.sku, arredondar((contado.get(i.sku) || 0) + i.qtd));
+    }));
+    const restante = /* @__PURE__ */ new Map();
+    vendido.forEach((v, chave) => {
+      if (ehDesconhecido(chave)) return;
+      const c = contado.get(chave) || 0;
+      if (c > 0 && v > 0) restante.set(chave, Math.min(v, c));
+    });
+    const sessoesFinais = sessoes.map((s) => ({
+      ...s,
+      itens: s.itens.map((i) => {
+        const falta = restante.get(i.sku) || 0;
+        if (!i.sku || !falta || !(i.qtd > 0)) return { ...i, bruto: i.qtd };
+        const tira = Math.min(falta, i.qtd);
+        restante.set(i.sku, arredondar(falta - tira));
+        return { ...i, bruto: i.qtd, qtd: arredondar(i.qtd - tira) };
+      })
+    }));
+    return { sessoes: sessoesFinais, vendido, contado, registros };
+  }
+
   // js/src/db.js
   var DB_NAME = "bipabip_db";
-  var DB_VERSION = 2;
+  var DB_VERSION = 3;
   var _dbPromise = null;
   function abrirDB() {
     if (_dbPromise) return _dbPromise;
@@ -151,6 +199,11 @@
         }
         if (!db.objectStoreNames.contains("config")) {
           db.createObjectStore("config", { keyPath: "key" });
+        }
+        if (!db.objectStoreNames.contains("vendas")) {
+          const s = db.createObjectStore("vendas", { keyPath: "id", autoIncrement: true });
+          s.createIndex("sessaoId", "sessaoId", { unique: false });
+          s.createIndex("chave", "chave", { unique: false });
         }
       };
       req.onsuccess = () => resolve(req.result);
@@ -290,6 +343,81 @@
     return tx(db, ["itens"], "readonly", async (t) => {
       const idx = t.objectStore("itens").index("sessaoId");
       return await reqProm(idx.getAll(IDBKeyRange.only(sessaoId)));
+    });
+  }
+  async function identificarCodigoVenda(t, bruto) {
+    const codigo = limparCodigo(bruto);
+    const porEan = await resolverEan(t, bruto);
+    if (porEan) return { desconhecido: false, chave: porEan.sku, sku: porEan.sku, ean: codigo, descricao: porEan.descricao || "", codigoRepetido: !!porEan.codigoRepetido, viaVariacao: !!porEan.viaVariacao, pelo: "codigo" };
+    const indice = t.objectStore("produtos").index("sku");
+    for (const candidato of [String(bruto).trim(), codigo]) {
+      if (!candidato) continue;
+      const achados = await reqProm(indice.getAll(IDBKeyRange.only(candidato)));
+      if (achados[0]) return { desconhecido: false, chave: achados[0].sku, sku: achados[0].sku, ean: "", descricao: achados[0].descricao || "", codigoRepetido: !!achados[0].codigoRepetido, viaVariacao: false, pelo: "sku" };
+    }
+    return { desconhecido: true, chave: `${PREFIXO_DESCONHECIDO}${codigo}`, sku: null, ean: codigo, descricao: "", codigoRepetido: false, viaVariacao: false, pelo: "nenhum" };
+  }
+  async function identificarVenda(codigo) {
+    const db = await abrirDB();
+    return tx(db, ["produtos", "correcoes"], "readonly", (t) => identificarCodigoVenda(t, codigo));
+  }
+  async function registrarVenda(sessaoId, ident, { qtd = 1, cupom = "", setor, operador, maquina: maquina2 } = {}) {
+    const db = await abrirDB();
+    const registro2 = {
+      sessaoId,
+      tipo: "venda",
+      ts: Date.now(),
+      chave: ident.chave,
+      ean: ident.ean || null,
+      sku: ident.sku,
+      descricao: ident.descricao || "",
+      qtd: Number(qtd),
+      cupom: limparCupom(cupom),
+      revertsId: null,
+      setor,
+      operador,
+      maquina: maquina2
+    };
+    const id = await tx(db, ["vendas"], "readwrite", async (t) => reqProm(t.objectStore("vendas").add(registro2)));
+    avisar();
+    return { ...registro2, id };
+  }
+  async function obterVendasSessao(sessaoId) {
+    const db = await abrirDB();
+    return tx(db, ["vendas"], "readonly", async (t) => {
+      const todos = await reqProm(t.objectStore("vendas").index("sessaoId").getAll(IDBKeyRange.only(sessaoId)));
+      return todos.sort((a, b) => a.id - b.id);
+    });
+  }
+  async function vendasDaChave(chave) {
+    const db = await abrirDB();
+    return tx(db, ["vendas"], "readonly", async (t) => reqProm(t.objectStore("vendas").index("chave").getAll(IDBKeyRange.only(chave))));
+  }
+  async function desfazerUltimaVenda(sessaoId, { setor, operador, maquina: maquina2 } = {}) {
+    const db = await abrirDB();
+    const desfeita = await tx(db, ["vendas"], "readwrite", async (t) => {
+      const store = t.objectStore("vendas");
+      const todos = await reqProm(store.index("sessaoId").getAll(IDBKeyRange.only(sessaoId)));
+      const ativas = vendasAtivas(todos);
+      const ultima = ativas.sort((a, b) => a.id - b.id).pop();
+      if (!ultima) return null;
+      await reqProm(store.add({ sessaoId, tipo: "desfazer", ts: Date.now(), chave: ultima.chave, ean: ultima.ean, sku: ultima.sku, descricao: ultima.descricao, qtd: -ultima.qtd, cupom: ultima.cupom, revertsId: ultima.id, setor, operador, maquina: maquina2 }));
+      return ultima;
+    });
+    if (desfeita) avisar();
+    return desfeita;
+  }
+  async function contadoLocal(chave) {
+    const db = await abrirDB();
+    return tx(db, ["sessoes", "itens"], "readonly", async (t) => {
+      const sessoes = await reqProm(t.objectStore("sessoes").getAll());
+      let soma = 0;
+      for (const s of sessoes) {
+        if (s.balancoId === "fora") continue;
+        const item = await reqProm(t.objectStore("itens").get(idItem(s.id, chave)));
+        if (item) soma += item.qtd;
+      }
+      return soma;
     });
   }
   async function aplicarDelta(t, { sessaoId, chave, ean, sku, descricao, custo, venda, delta, origem, revertsId, setor, operador, maquina: maquina2, viaVariacao }) {
@@ -489,6 +617,23 @@
     } catch (e) {
     }
   }
+  function tocarVenda() {
+    try {
+      const ctx = tocarBip._ctx || (tocarBip._ctx = new (window.AudioContext || window.webkitAudioContext)());
+      [[392, 0], [262, 0.13]].forEach(([freq, atraso]) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "triangle";
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.18, ctx.currentTime + atraso);
+        gain.gain.exponentialRampToValueAtTime(1e-3, ctx.currentTime + atraso + 0.15);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(ctx.currentTime + atraso);
+        osc.stop(ctx.currentTime + atraso + 0.16);
+      });
+    } catch (e) {
+    }
+  }
   function tocarBip(sucesso = true) {
     try {
       const ctx = tocarBip._ctx || (tocarBip._ctx = new (window.AudioContext || window.webkitAudioContext)());
@@ -535,6 +680,74 @@
       }
     }
     return true;
+  }
+
+  // js/src/fontes.js
+  var CHAVE_CONSOLIDACAO = "consolidacaoAtual";
+  async function carregarSessoesDoDispositivo() {
+    const sessoes = (await listarSessoes({})).sort((a, b) => new Date(b.inicio) - new Date(a.inicio));
+    return Promise.all(sessoes.map(async (s) => {
+      const itens = (await obterItensSessao(s.id)).filter((i) => i.qtd !== 0);
+      const desconhecido = (i) => String(i.chave).startsWith("DESCONHECIDO:");
+      const vendas = vendasAtivas(await obterVendasSessao(s.id)).map((v) => ({ chave: v.chave, qtd: v.qtd, cupom: v.cupom, ts: v.ts }));
+      return {
+        id: s.id,
+        setor: s.setor,
+        operador: s.operador,
+        inicio: s.inicio,
+        fim: s.fim,
+        status: s.status,
+        dispositivo: s.maquina,
+        balancoId: s.balancoId,
+        itens: itens.filter((i) => !desconhecido(i)).map((i) => ({
+          sku: i.sku,
+          descricao: i.descricao,
+          qtd: i.qtd
+        })),
+        desconhecidos: itens.filter(desconhecido).map((i) => ({ ean: i.ean, qtd: i.qtd })),
+        vendas
+      };
+    }));
+  }
+  async function carregarConsolidadoAutomatico() {
+    const nuvem = await getConfig("nuvemConsolidado", null);
+    if (!nuvem || !nuvem.balanco) return null;
+    const { balanco } = nuvem;
+    const porId = /* @__PURE__ */ new Map();
+    let zipDeOutroBalanco = 0;
+    const zip = await obterConsolidacao();
+    for (const s of zip ? zip.sessoes : []) {
+      const id = s.sessao_id || s.id;
+      if (s.inicio && s.inicio < balanco.iniciadoEm) {
+        zipDeOutroBalanco++;
+        continue;
+      }
+      porId.set(id, { ...s, id, desconhecidos: s.desconhecidos || [], vendas: s.vendas || [], fonte: "zip" });
+    }
+    for (const s of nuvem.sessoes) {
+      const doZip = porId.get(s.id);
+      if (doZip && s.status !== "finalizada") continue;
+      porId.set(s.id, { ...s, fonte: "nuvem" });
+    }
+    for (const s of await carregarSessoesDoDispositivo()) {
+      if (s.balancoId === balanco.balancoId || !s.balancoId && s.inicio >= balanco.iniciadoEm) porId.set(s.id, { ...s, fonte: "local" });
+      else porId.delete(s.id);
+    }
+    for (const x of await getConfig("nuvemExcluir", [])) porId.delete(x.sessaoId);
+    return {
+      balanco,
+      atualizadoEm: nuvem.atualizadoEm,
+      dispositivos: nuvem.dispositivos,
+      sessoes: [...porId.values()].sort((a, b) => a.inicio < b.inicio ? 1 : -1),
+      estoqueManual: zip ? zip.estoqueManual : null,
+      zipDeOutroBalanco
+    };
+  }
+  async function obterConsolidacao() {
+    const c = await getConfig(CHAVE_CONSOLIDACAO, null);
+    if (!c) return null;
+    const sessoes = c.sessoes.map((s) => ({ ...s, desconhecidos: s.desconhecidos || [], vendas: s.vendas || [], itens: s.itens.map((i) => ({ sku: i.sku, qtd: i.qtd })) }));
+    return { ...c, sessoes, estoqueManual: c.estoqueManual ? new Map(c.estoqueManual) : null };
   }
 
   // js/src/ui.js
@@ -729,11 +942,22 @@
       ["ean", "qtd"],
       desconhecidos.map((i) => ({ ean: i.ean, qtd: i.qtd }))
     );
-    const zip = criarZip([
+    const arquivos = [
       { nome: `${base}_sessao.csv`, conteudo: csvSessao },
       { nome: `${base}_log.csv`, conteudo: csvLog },
       { nome: `${base}_desconhecidos.csv`, conteudo: csvDesconhecidos }
-    ]);
+    ];
+    const vendas = vendasAtivas(await obterVendasSessao(sessao.id));
+    if (vendas.length) {
+      arquivos.push({
+        nome: `${base}_vendas.csv`,
+        conteudo: gerarCSV(
+          ["ts", "sku_ou_desconhecido", "qtd", "cupom", "setor", "operador", "dispositivo", "sessao_id"],
+          vendas.map((v) => ({ ts: new Date(v.ts).toISOString(), sku_ou_desconhecido: v.chave, qtd: v.qtd, cupom: v.cupom || "", setor: sessao.setor, operador: sessao.operador, dispositivo: sessao.maquina, sessao_id: sessao.id }))
+        )
+      });
+    }
+    const zip = criarZip(arquivos);
     baixarArquivoBlob(`${base}.zip`, zip);
   }
   function baixarArquivoBlob(nome, blob) {
@@ -804,6 +1028,7 @@
   };
   function mostrarView(nome) {
     Object.entries(views).forEach(([k, el]) => el.classList.toggle("hidden", k !== nome));
+    if (nome !== "contagem" && modoVenda) definirModoVenda(false, { silencioso: true });
   }
   var sessaoAtual = null;
   var pilhaDesfazer = [];
@@ -1035,6 +1260,8 @@
       document.getElementById("painelQtd").textContent = "0";
     }
     mostrarView("contagem");
+    if (modoVenda) definirModoVenda(false, { silencioso: true });
+    await carregarVendasDaSessao();
     elInputLeitura.value = "";
     elInputLeitura.focus();
   }
@@ -1058,6 +1285,10 @@
     document.getElementById("avisoBalancoAntigo").classList.toggle("hidden", !(s && s.balancoId && s.balancoId !== balanco.balancoId));
   }
   window.addEventListener("bip:nuvem", conferirBalanco);
+  window.addEventListener("bip:nuvem", () => {
+    const n = window.BipNuvem && window.BipNuvem.situacao;
+    document.getElementById("avisoRegrasVendas").classList.toggle("hidden", !(n && n.regrasAntigas));
+  });
   function metaAtual() {
     return { setor: sessaoAtual.setor, operador: sessaoAtual.operador, maquina };
   }
@@ -1162,15 +1393,19 @@
       ev.preventDefault();
       const valor = elInputLeitura.value;
       elInputLeitura.value = "";
-      await processarLeitura(valor);
+      if (modoVenda) await processarVenda(valor);
+      else await processarLeitura(valor);
     } else if (ev.key === "Backspace" && elInputLeitura.value === "") {
       ev.preventDefault();
-      await executarDesfazer();
+      if (modoVenda) await executarDesfazerVenda();
+      else await executarDesfazer();
     }
   });
   elInputLeitura.addEventListener("blur", () => {
     if (!views.contagem.classList.contains("hidden")) {
-      setTimeout(() => elInputLeitura.focus(), 50);
+      setTimeout(() => {
+        if (!(document.activeElement && document.activeElement.hasAttribute("data-livre"))) elInputLeitura.focus();
+      }, 50);
     }
   });
   async function executarDesfazer() {
@@ -1197,8 +1432,13 @@
       toast("Erro ao desfazer: " + e.message, "erro");
     }
   }
-  document.getElementById("btnDesfazer").addEventListener("click", executarDesfazer);
+  document.getElementById("btnDesfazer").addEventListener("click", () => modoVenda ? executarDesfazerVenda() : executarDesfazer());
   async function abrirModalQtdManual() {
+    if (modoVenda) {
+      elQtdVenda.focus();
+      elQtdVenda.select();
+      return;
+    }
     if (!itemAtualChave) {
       toast("Nenhum item selecionado ainda.", "aviso");
       return;
@@ -1311,17 +1551,239 @@
   }
   document.getElementById("btnBaixarZip").addEventListener("click", () => exportarArquivosSessao(sessaoAtual));
   document.getElementById("btnConfirmarFinalizar").addEventListener("click", confirmarFinalizacao);
+  var modoVenda = false;
+  var vendasSessao = [];
+  var vendaPendente = null;
+  var $ = (id) => document.getElementById(id);
+  var elQtdVenda = $("inputQtdVenda");
+  var elCupom = $("inputCupom");
+  var MAX_LINHAS_VENDAS = 60;
+  var fmt = (n) => (Number(n) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
+  async function carregarVendasDaSessao() {
+    vendasSessao = sessaoAtual ? vendasAtivas(await obterVendasSessao(sessaoAtual.id)) : [];
+    desenharVendas();
+    const visiveis = vendasSessao.slice(-MAX_LINHAS_VENDAS);
+    const estados = /* @__PURE__ */ new Map();
+    for (const v of visiveis) {
+      if (!estados.has(v.chave)) estados.set(v.chave, await situacaoDoItem(v.chave).catch(() => null));
+      const st = estados.get(v.chave);
+      if (st) v.contadoTexto = `contado até agora${st.fonte === "local" ? " neste computador" : ""}: ${fmt(st.contado)}`;
+    }
+    desenharVendas();
+  }
+  function nomeDaVenda(v) {
+    return ehDesconhecido(v.chave) ? `Desconhecido: ${codigoDoDesconhecido(v.chave)}` : v.descricao || `SKU ${v.sku}`;
+  }
+  function desenharVendas() {
+    const total = vendasSessao.reduce((a, v) => a + v.qtd, 0);
+    $("totalVendas").textContent = fmt(total);
+    $("boxVendas").classList.toggle("hidden", !modoVenda && vendasSessao.length === 0);
+    $("resumoVendas").textContent = `${fmt(total)} unidade(s) em ${vendasSessao.length} registro(s). Cada uma já foi descontada da contagem.`;
+    $("listaVendasVazia").classList.toggle("hidden", vendasSessao.length > 0);
+    const lista = $("listaVendasCorpo");
+    lista.innerHTML = "";
+    vendasSessao.slice(-MAX_LINHAS_VENDAS).reverse().forEach((v) => {
+      const li = document.createElement("li");
+      li.className = "item-lista-linha";
+      li.dataset.id = v.id;
+      const qtd = document.createElement("span");
+      qtd.className = "item-lista-qtd";
+      qtd.textContent = `−${fmt(v.qtd)}`;
+      const desc = document.createElement("span");
+      desc.className = "item-lista-desc venda-desc";
+      desc.textContent = `${nomeDaVenda(v)}${v.cupom ? ` · cupom ${v.cupom}` : ""}`;
+      desc.title = desc.textContent;
+      const sub = document.createElement("small");
+      sub.className = "venda-contado";
+      sub.textContent = v.contadoTexto || "";
+      desc.appendChild(sub);
+      li.append(qtd, desc);
+      lista.appendChild(li);
+    });
+  }
+  function definirModoVenda(ligado, { silencioso = false } = {}) {
+    modoVenda = !!ligado;
+    document.body.classList.toggle("modo-venda", modoVenda);
+    $("faixaVenda").classList.toggle("hidden", !modoVenda);
+    $("blocoVenda").classList.toggle("hidden", !modoVenda);
+    $("cardVendas").classList.toggle("hidden", !modoVenda);
+    $("cardItensContados").classList.toggle("hidden", modoVenda);
+    $("painelAtual").classList.toggle("hidden", modoVenda);
+    $("btnQtdManual").classList.toggle("hidden", modoVenda);
+    $("btnModoVenda").classList.toggle("hidden", modoVenda);
+    $("rotuloDesfazer").textContent = modoVenda ? "Desfazer venda (Backspace)" : "Desfazer última (Backspace)";
+    elInputLeitura.placeholder = modoVenda ? "Bipe ou digite o código ou SKU do cupom…" : "Bipe o EAN…";
+    if (!modoVenda) cancelarVendaPendente({ silencioso: true });
+    desenharVendas();
+    if (!silencioso) {
+      if (modoVenda) {
+        tocarVenda();
+        toast("MODO VENDA ligado: o que for bipado será DESCONTADO da contagem.", "aviso");
+      } else {
+        tocarBip(true);
+        toast("Voltou para a contagem normal.", "");
+      }
+      elInputLeitura.focus();
+    }
+  }
+  $("btnModoVenda").addEventListener("click", () => definirModoVenda(true));
+  $("btnSairVenda").addEventListener("click", () => definirModoVenda(false));
+  var ehGestorPC = null;
+  var consolidadoCache = { em: 0, dados: null };
+  async function consolidadoParaAviso() {
+    if (ehGestorPC === null) ehGestorPC = !!await getConfig("nuvemGestor", false);
+    if (!ehGestorPC) return null;
+    if (Date.now() - consolidadoCache.em < 1e4) return consolidadoCache.dados;
+    const c = await carregarConsolidadoAutomatico().catch(() => null);
+    consolidadoCache = { em: Date.now(), dados: c ? aplicarVendas(c.sessoes) : null };
+    return consolidadoCache.dados;
+  }
+  async function situacaoDoItem(chave) {
+    const todos = ehDesconhecido(chave) ? null : await consolidadoParaAviso();
+    if (todos) return { contado: todos.contado.get(chave) || 0, vendido: todos.vendido.get(chave) || 0, fonte: "consolidado" };
+    const registros = await vendasDaChave(chave);
+    return { contado: await contadoLocal(chave), vendido: registros.reduce((a, r) => a + r.qtd, 0), fonte: "local" };
+  }
+  async function avisosDaVenda(ident, qtd, cupom) {
+    const avisos = [];
+    if (ident.desconhecido) avisos.push(`O código ${ident.ean} não está na lista de produtos. A venda fica registrada como "desconhecido" e aparece no consolidado.`);
+    if (ident.codigoRepetido) avisos.push("Este código de barras está repetido no cadastro: confira se é o produto certo.");
+    const st = await situacaoDoItem(ident.chave);
+    const onde = st.fonte === "local" ? " neste computador" : "";
+    if (!ident.desconhecido) {
+      if (!(st.contado > 0)) avisos.push(`Ainda não há contagem deste item${onde}. A venda fica registrada e será descontada quando houver.`);
+      else if (st.vendido + qtd > st.contado) avisos.push(`A quantidade vendida (${fmt(st.vendido + qtd)} no total) é maior que a contada${onde} (${fmt(st.contado)}). O Final fica em 0 e o item vai para a lista de conferência.`);
+    }
+    if (cupom) {
+      const mesmos = vendasAtivas(await vendasDaChave(ident.chave)).filter((r) => r.cupom === cupom);
+      if (mesmos.length) avisos.push(`Este cupom já foi lançado para este produto (${fmt(mesmos.reduce((a, r) => a + r.qtd, 0))} un.). Registrar de novo?`);
+    }
+    return avisos;
+  }
+  function cancelarVendaPendente({ silencioso = false } = {}) {
+    if (!vendaPendente) return;
+    vendaPendente = null;
+    $("avisoVenda").classList.add("hidden");
+    if (!silencioso) {
+      toast("Venda NÃO registrada.", "");
+      elInputLeitura.focus();
+    }
+  }
+  async function gravarVenda({ ident, qtd, cupom }) {
+    const registro2 = await registrarVenda(sessaoAtual.id, ident, { qtd, cupom, ...metaAtual() });
+    vendasSessao.push(registro2);
+    tocarVenda();
+    $("vendaStatus").textContent = "Venda registrada";
+    $("painelVenda").classList.add("lido-ok");
+    $("vendaDescricao").textContent = ident.desconhecido ? "Código que não está na lista" : ident.descricao || "(sem descrição)";
+    $("vendaSku").textContent = ident.desconhecido ? `Desconhecido: ${ident.ean}` : `SKU: ${ident.sku}${cupom ? ` · cupom ${cupom}` : ""}`;
+    $("vendaQtd").textContent = `−${fmt(qtd)}`;
+    $("vendaContado").textContent = "";
+    elQtdVenda.value = "1";
+    desenharVendas();
+    if (ident.viaVariacao) toast("Produto achado pela variação do zero à esquerda do código.", "aviso");
+    situacaoDoItem(ident.chave).then((st) => {
+      const texto = `contado até agora${st.fonte === "local" ? " neste computador" : ""}: ${fmt(st.contado)}`;
+      registro2.contadoTexto = texto;
+      if (vendasSessao[vendasSessao.length - 1] === registro2) $("vendaContado").textContent = texto;
+      const li = $("listaVendasCorpo").querySelector(`[data-id="${registro2.id}"] .venda-contado`);
+      if (li) li.textContent = texto;
+    }).catch(() => {
+    });
+  }
+  async function processarVenda(valor) {
+    const codigo = valor.trim();
+    if (!codigo) {
+      if (vendaPendente) {
+        const p = vendaPendente;
+        cancelarVendaPendente({ silencioso: true });
+        await gravarVenda(p);
+      }
+      return;
+    }
+    if (vendaPendente) {
+      tocarAlerta();
+      toast("Primeiro confirme (Enter) ou cancele (Esc) o aviso acima.", "aviso");
+      return;
+    }
+    try {
+      const qtd = lerQuantidadeVenda(elQtdVenda.value);
+      if (qtd === null) {
+        tocarBip(false);
+        toast("Quantidade inválida: digite um número maior que zero.", "erro");
+        elQtdVenda.focus();
+        elQtdVenda.select();
+        return;
+      }
+      const cupom = limparCupom(elCupom.value);
+      const ident = await identificarVenda(codigo);
+      const avisos = await avisosDaVenda(ident, qtd, cupom);
+      if (avisos.length) {
+        vendaPendente = { ident, qtd, cupom };
+        $("avisoVendaTexto").innerHTML = `<b>${nomeDaVenda({ chave: ident.chave, sku: ident.sku, descricao: ident.descricao }).replace(/[<>&]/g, "")} (−${fmt(qtd)})</b><br>${avisos.map((a) => a.replace(/[<>&]/g, "")).join("<br>")}`;
+        $("avisoVenda").classList.remove("hidden");
+        tocarAlerta();
+        return;
+      }
+      await gravarVenda({ ident, qtd, cupom });
+    } catch (e) {
+      tocarBip(false);
+      toast("Erro ao registrar a venda: " + e.message, "erro");
+    }
+  }
+  async function executarDesfazerVenda() {
+    if (vendaPendente) {
+      cancelarVendaPendente();
+      return;
+    }
+    try {
+      const desfeita = await desfazerUltimaVenda(sessaoAtual.id, metaAtual());
+      if (!desfeita) {
+        toast("Nenhuma venda para desfazer.", "aviso");
+        return;
+      }
+      vendasSessao = vendasSessao.filter((v) => v.id !== desfeita.id);
+      desenharVendas();
+      $("vendaStatus").textContent = "Venda desfeita";
+      $("vendaDescricao").textContent = nomeDaVenda(desfeita);
+      $("vendaQtd").textContent = `+${fmt(desfeita.qtd)}`;
+      $("vendaContado").textContent = "a quantidade voltou para a contagem";
+      toast("Última venda desfeita.", "");
+    } catch (e) {
+      toast("Erro ao desfazer a venda: " + e.message, "erro");
+    }
+  }
+  $("btnVendaMesmoAssim").addEventListener("click", async () => {
+    const p = vendaPendente;
+    if (!p) return;
+    cancelarVendaPendente({ silencioso: true });
+    await gravarVenda(p);
+    elInputLeitura.focus();
+  });
+  $("btnVendaCancelar").addEventListener("click", () => cancelarVendaPendente());
+  [elCupom, elQtdVenda].forEach((campo) => campo.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      elInputLeitura.focus();
+    }
+  }));
   document.addEventListener("keydown", (ev) => {
     if (views.contagem.classList.contains("hidden")) return;
     if (ev.key === "F2") {
       ev.preventDefault();
       abrirModalQtdManual();
+    } else if (ev.key === "F8") {
+      ev.preventDefault();
+      definirModoVenda(!modoVenda);
     } else if (ev.key === "F9") {
       ev.preventDefault();
       marcarPausa();
     } else if (ev.key === "F12") {
       ev.preventDefault();
       irParaChecagem();
+    } else if (ev.key === "Escape" && vendaPendente) {
+      ev.preventDefault();
+      cancelarVendaPendente();
     }
   });
   (async () => {

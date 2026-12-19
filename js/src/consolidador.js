@@ -9,6 +9,8 @@ import { obterTodosProdutos, contarProdutos, listarCorrecoes, resetarDadosDispos
 import { analisar, prioridades, textoResumo, formatarQtd } from './analise.js';
 import { salvarConsolidacao, precificar, carregarConsolidadoAutomatico, obterConsolidacao } from './fontes.js';
 import { mostrarAvisoValores } from './avisoValores.js';
+import { mostrarBlocoVendas } from './listaVendas.js';
+import { limparCupom } from './vendas.js';
 
 montarGateSenha({ onLiberado: () => document.getElementById('view-consolidador').classList.remove('hidden') });
 
@@ -174,25 +176,29 @@ inputArquivos.addEventListener('change', async () => {
 
   const problemas = []; // linhas que não puderam ser lidas, com o motivo
   const desconhecidosPorArquivo = new Map(); // nome do .zip sem sufixo -> desconhecidos daquela sessão
+  const vendasPorArquivo = new Map(); // nome do .zip sem sufixo -> { sessao_id, setor, ..., vendas: [{ chave, qtd, cupom, ts }] }
+  const vendasVistas = new Set();
   let temCientifica = false;
 
   for (const { nome, bytes } of entradas) {
     const eSessao = /_sessao\.csv$/i.test(nome);
     const eDesconhecidos = /_desconhecidos\.csv$/i.test(nome);
-    if (!eSessao && !eDesconhecidos) {
+    const eVendas = /_vendas\.csv$/i.test(nome);
+    if (!eSessao && !eDesconhecidos && !eVendas) {
       // log bruto não entra na consolidação — apenas auditoria por sessão (ver Histórico)
       if (!/_log\.csv$/i.test(nome)) ignorados.push(nome + ' (tipo não reconhecido)');
       continue;
     }
     const { texto, avisos } = decodificar(bytes);
     avisos.forEach((a) => problemas.push(`${nome}: ${a}`));
-    if (eDesconhecidos) {
-      if (desconhecidosVistos.has(nome + texto)) continue;
-      desconhecidosVistos.add(nome + texto);
+    if (eDesconhecidos || eVendas) {
+      const vistos = eVendas ? vendasVistas : desconhecidosVistos;
+      if (vistos.has(nome + texto)) continue;
+      vistos.add(nome + texto);
     }
 
     const tabela = lerTabela(texto);
-    const obrigatorias = eSessao ? ['sessao_id', 'sku', 'qtd', 'setor'] : ['ean', 'qtd'];
+    const obrigatorias = eSessao ? ['sessao_id', 'sku', 'qtd', 'setor'] : eVendas ? ['sessao_id', 'sku_ou_desconhecido', 'qtd'] : ['ean', 'qtd'];
     const faltando = obrigatorias.filter((c) => !tabela.chaves.includes(c));
     if (faltando.length) {
       ignorados.push(`${nome} (não importado: esperava as colunas ${obrigatorias.join(', ')}; encontrei ${tabela.cabecalho.join(', ') || 'nenhuma'})`);
@@ -202,7 +208,7 @@ inputArquivos.addEventListener('change', async () => {
 
     const linhas = [];
     for (const { linha, v } of tabela.linhas) {
-      const codigo = limparCodigo(eSessao ? v['sku'] : v['ean']);
+      const codigo = limparCodigo(eSessao ? v['sku'] : eVendas ? v['sku_ou_desconhecido'] : v['ean']);
       const qtd = lerQuantidade(v['qtd']);
       if (!codigo) problemas.push(`${nome}, linha ${linha}: sem ${eSessao ? 'SKU' : 'código'}`);
       else if (ehNotacaoCientifica(codigo)) { temCientifica = true; problemas.push(`${nome}, linha ${linha}: código em notação científica (${codigo}) — recusado`); }
@@ -210,6 +216,15 @@ inputArquivos.addEventListener('change', async () => {
       else linhas.push({ v, codigo, qtd: qtd.valor });
     }
 
+    if (eVendas) {
+      if (!linhas.length) continue;
+      const primeira = linhas[0].v;
+      vendasPorArquivo.set(nome.replace(/_vendas\.csv$/i, ''), {
+        sessao_id: primeira['sessao_id'], setor: primeira['setor'] || '', operador: primeira['operador'] || '', dispositivo: primeira['dispositivo'] || '', arquivo: nome,
+        vendas: linhas.map((l) => ({ chave: l.codigo, qtd: l.qtd, cupom: limparCupom(l.v['cupom']), ts: Date.parse(l.v['ts']) || 0 })),
+      });
+      continue;
+    }
     if (eDesconhecidos) {
       linhas.forEach((l) => desconhecidosImportados.push({ ean: l.codigo, qtd: l.qtd, arquivo: nome }));
       desconhecidosPorArquivo.set(nome.replace(/_desconhecidos\.csv$/i, ''), linhas.map((l) => ({ ean: l.codigo, qtd: l.qtd })));
@@ -237,7 +252,18 @@ inputArquivos.addEventListener('change', async () => {
     (ignorados.length ? `<br><span style="color:var(--warn)">Ignorados: ${ignorados.map(escapar).join(', ')}</span>` : '') +
     (problemas.length ? `<div class="aviso-base ${temCientifica ? 'erro' : 'atencao'}">${problemas.length} problema(s) nos arquivos${temCientifica ? ' — códigos estragados pelo Excel: peça o .zip original ao operador' : ''}:<small>${problemas.slice(0, 20).map(escapar).join('<br>')}${problemas.length > 20 ? '<br>…' : ''}</small></div>` : '');
 
-  sessoesImportadas.forEach((s) => { s.desconhecidos = desconhecidosPorArquivo.get(s.arquivo.replace(/_sessao\.csv$/i, '')) || []; });
+  sessoesImportadas.forEach((s) => {
+    const base = s.arquivo.replace(/_sessao\.csv$/i, '');
+    s.desconhecidos = desconhecidosPorArquivo.get(base) || [];
+    s.vendas = (vendasPorArquivo.get(base) || {}).vendas || [];
+    vendasPorArquivo.delete(base);
+  });
+  // sessão que só teve vendas (nenhum item contado): entra pelo arquivo de vendas
+  vendasPorArquivo.forEach((v, base) => {
+    if (idsVistos.has(v.sessao_id)) return;
+    idsVistos.add(v.sessao_id);
+    sessoesImportadas.push({ sessao_id: v.sessao_id, setor: v.setor, operador: v.operador, inicio: '', fim: '', dispositivo: v.dispositivo, arquivo: v.arquivo, itens: [], desconhecidos: [], vendas: v.vendas });
+  });
 
   // Os arquivos trazem só quantidade; os preços vêm da base deste computador.
   sessoesImportadas = precificar(sessoesImportadas, produtosBase);
@@ -318,7 +344,7 @@ function renderizarPrioridadeAjuste() {
 function renderizarResumo() {
   if (sessoesImportadas.length === 0) {
     cardResumo.classList.add('hidden');
-    ['avisoValoresTopo', 'avisoValoresPrioridade'].forEach((id) => { document.getElementById(id).innerHTML = ''; });
+    ['avisoValoresTopo', 'avisoValoresPrioridade', 'blocoVendasTopo'].forEach((id) => { document.getElementById(id).innerHTML = ''; });
     return;
   }
   cardResumo.classList.remove('hidden');
@@ -342,8 +368,11 @@ function renderizarResumo() {
 
   renderizarValorizacao();
   renderizarPrioridadeAjuste();
-  produtosLocaisPromise.then(() => mostrarAvisoValores(
-    [document.getElementById('avisoValoresTopo'), document.getElementById('avisoValoresPrioridade')], analisarImportados(), produtosBase));
+  produtosLocaisPromise.then(() => {
+    const r = analisarImportados();
+    mostrarAvisoValores([document.getElementById('avisoValoresTopo'), document.getElementById('avisoValoresPrioridade')], r, produtosBase);
+    mostrarBlocoVendas([document.getElementById('blocoVendasTopo')], r);
+  });
   document.getElementById('cardResumoIA').classList.remove('hidden');
 }
 

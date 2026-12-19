@@ -1,4 +1,4 @@
-# Coleta Bip-a-Bip — Pet's Go (3.0)
+# Coleta Bip-a-Bip — Pet's Go (3.1)
 
 Inventário físico por leitura de código de barras. Funciona sem internet e, quando há internet, soma sozinho as contagens de todos os computadores.
 
@@ -21,6 +21,18 @@ Se a nuvem estiver fora do ar, o app continua funcionando pelo plano B.
 4. Gestor acompanha no **Painel ao vivo** (quem conta, onde, quem parou) e vê valores no **Dashboard do Estoque**, já com o consolidado automático e a **Prioridade de Ajuste**.
 5. No fim, confira se todos estão "Sincronizado" e sem aviso de "sem contato", e aplique no Onepet, à mão, a lista **Pronto para lançar no Onepet** (SKU + quantidade final).
 
+## Como registrar venda durante o balanço
+
+O balanço roda com a loja aberta. Quando um item **que já foi contado** é vendido, o caixa emite **duas vias** do cupom fiscal. A **segunda via vem para o balanço**, e o operador registra no app o que está nela, para descontar da contagem. O estoque do Onepet **não** entra nessa conta: vale o que foi bipado.
+
+1. Na tela **Contagem**, toque em **Venda durante o balanço (F8)**. A tela muda de cor e aparece a faixa dourada **MODO VENDA: o que você bipar será DESCONTADO da contagem**. Ao abrir o app o modo começa sempre desligado.
+2. Se quiser, digite o **Nº do cupom** (ele fica preenchido para os outros itens do mesmo cupom).
+3. Para cada item da segunda via: **bipe** o código de barras ou **digite o código de barras ou o SKU** impresso no cupom e aperte `Enter`. A quantidade é 1; para outra, aperte `F2`, digite e `Enter`.
+4. Se aparecer um aviso (item ainda sem contagem, quantidade maior que a contada, código desconhecido ou repetido, cupom já lançado), leia: é só um aviso. `Enter` ou **Registrar mesmo assim** registra; `Esc` cancela.
+5. Errou? `Backspace` (ou **Desfazer venda**) desfaz a última venda.
+6. Terminou o cupom: `F8` volta para a contagem normal.
+7. O gestor confere no **Painel ao vivo** e no **Dashboard**: por produto aparecem **Contado**, **Vendido** e **Final** (Final = Contado − Vendido, somando todos os computadores). O **Final** é o número que vale e entra na Prioridade de Ajuste. Se vendeu mais do que contou, o Final fica 0 e o produto vai para a lista **Vendas maiores que a contagem**, para conferir.
+
 ## Plano B (sem internet)
 
 1. No computador da loja, finalize a sessão e use **Baixar .zip** (computador não ligado ao balanço baixa sozinho).
@@ -33,6 +45,7 @@ Se a nuvem estiver fora do ar, o app continua funcionando pelo plano B.
 | --- | --- |
 | Contagem: SKU, quantidade, setor, operador, computador, datas | Custo, preço de venda, margem |
 | Códigos desconhecidos bipados | Estoque do Onepet |
+| Vendas do balanço: SKU, quantidade, nº do cupom e hora | Valor (R$) de qualquer venda |
 | Lista de produtos: SKU, nome, grupo, códigos de barras | Senha do Gerente |
 
 As regras em `firestore.rules` recusam qualquer outro campo. Computador da loja só escreve no próprio documento e só lê a lista de produtos; só a conta cadastrada em `gestores` vê o consolidado.

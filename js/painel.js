@@ -1,7 +1,7 @@
 // Gerado automaticamente a partir de js/src/painel.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "6b59658";
+  var BUILD = "aaa4da1";
 
   // js/src/marca.js
   function colocar(seletor, arquivo) {
@@ -46,9 +46,9 @@
     const barra = document.createElement("div");
     barra.id = "avisoNovaVersao";
     barra.className = "aviso-versao";
-    const texto = document.createElement("span");
-    texto.textContent = viaArquivo ? `Nova versão disponível (${versaoNova}). Este computador abre o app de uma pasta — peça ao gerente para atualizar a pasta.` : "Nova versão disponível.";
-    barra.appendChild(texto);
+    const texto2 = document.createElement("span");
+    texto2.textContent = viaArquivo ? `Nova versão disponível (${versaoNova}). Este computador abre o app de uma pasta — peça ao gerente para atualizar a pasta.` : "Nova versão disponível.";
+    barra.appendChild(texto2);
     if (!viaArquivo) {
       const botao = document.createElement("button");
       botao.className = "primary";
@@ -1744,9 +1744,97 @@
     return String(valor ?? "").replace(INVISIVEIS, "").normalize("NFD").replace(/[\u0300-\u036F]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
   }
 
+  // js/src/vendas.js
+  var PREFIXO_DESCONHECIDO = "DESCONHECIDO:";
+  var ehDesconhecido = (chave) => String(chave).startsWith(PREFIXO_DESCONHECIDO);
+  var codigoDoDesconhecido = (chave) => String(chave).slice(PREFIXO_DESCONHECIDO.length);
+  var arredondar = (n) => Math.round(Number(n) * 1e3) / 1e3;
+  function vendasAtivas(registros) {
+    const desfeitos = new Set(registros.filter((r) => r.tipo === "desfazer").map((r) => r.revertsId));
+    return registros.filter((r) => r.tipo === "venda" && !desfeitos.has(r.id));
+  }
+  var compararTexto = (a, b) => String(a).localeCompare(String(b), "pt-BR", { numeric: true });
+  function aplicarVendas(sessoes) {
+    const vendido = /* @__PURE__ */ new Map();
+    const registros = [];
+    sessoes.forEach((s) => (s.vendas || []).forEach((v) => {
+      vendido.set(v.chave, arredondar((vendido.get(v.chave) || 0) + v.qtd));
+      registros.push({ ...v, sessaoId: s.id, setor: s.setor, operador: s.operador, dispositivo: s.dispositivo });
+    }));
+    const contado = /* @__PURE__ */ new Map();
+    sessoes.forEach((s) => s.itens.forEach((i) => {
+      if (i.sku && i.qtd) contado.set(i.sku, arredondar((contado.get(i.sku) || 0) + i.qtd));
+    }));
+    const restante = /* @__PURE__ */ new Map();
+    vendido.forEach((v, chave) => {
+      if (ehDesconhecido(chave)) return;
+      const c = contado.get(chave) || 0;
+      if (c > 0 && v > 0) restante.set(chave, Math.min(v, c));
+    });
+    const sessoesFinais = sessoes.map((s) => ({
+      ...s,
+      itens: s.itens.map((i) => {
+        const falta = restante.get(i.sku) || 0;
+        if (!i.sku || !falta || !(i.qtd > 0)) return { ...i, bruto: i.qtd };
+        const tira = Math.min(falta, i.qtd);
+        restante.set(i.sku, arredondar(falta - tira));
+        return { ...i, bruto: i.qtd, qtd: arredondar(i.qtd - tira) };
+      })
+    }));
+    return { sessoes: sessoesFinais, vendido, contado, registros };
+  }
+  var finalDe = (contado, vendido) => contado > 0 ? Math.max(arredondar(contado - vendido), 0) : contado;
+  function listasDeVendas({ vendido, contado, registros }, descricoes = /* @__PURE__ */ new Map(), desconhecidosContados = /* @__PURE__ */ new Map()) {
+    const porChave = /* @__PURE__ */ new Map();
+    registros.forEach((r) => {
+      const x = porChave.get(r.chave) || { cupons: /* @__PURE__ */ new Set(), registros: 0, ultima: 0 };
+      if (r.cupom) x.cupons.add(r.cupom);
+      x.registros++;
+      x.ultima = Math.max(x.ultima, r.ts || 0);
+      porChave.set(r.chave, x);
+    });
+    const linhas = [];
+    vendido.forEach((v, chave) => {
+      if (!(v > 0) && !(v < 0)) return;
+      const desconhecido = ehDesconhecido(chave);
+      const info = descricoes.get(chave) || {};
+      const c = desconhecido ? desconhecidosContados.get(codigoDoDesconhecido(chave)) || 0 : contado.get(chave) || 0;
+      const x = porChave.get(chave);
+      linhas.push({
+        chave,
+        sku: desconhecido ? "(desconhecido)" : chave,
+        codigo: desconhecido ? codigoDoDesconhecido(chave) : info.codigos || "",
+        nome: desconhecido ? "Código que não está na base" : info.descricao || "",
+        grupo: info.grupoLinha || "",
+        contado: c,
+        vendido: v,
+        final: finalDe(c, v),
+        diferenca: v > Math.max(c, 0) ? arredondar(v - Math.max(c, 0)) : 0,
+        cupons: [...x.cupons].sort(compararTexto),
+        registros: x.registros,
+        ultima: x.ultima,
+        desconhecido
+      });
+    });
+    linhas.sort((a, b) => compararTexto(a.sku, b.sku) || compararTexto(a.codigo, b.codigo));
+    return { vendas: linhas, maiores: linhas.filter((l) => l.diferenca > 0).sort((a, b) => b.diferenca - a.diferenca || compararTexto(a.sku, b.sku)) };
+  }
+  var campoCSV = (v) => {
+    let s = typeof v === "number" ? String(arredondar(v)).replace(".", ",") : String(v ?? "");
+    if (typeof v !== "number" && /^[=+\-@]/.test(s)) s = `'${s}`;
+    return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  var texto = (codigo) => codigo ? `="${String(codigo).replace(/"/g, "")}"` : "";
+  var COLUNAS_CSV_VENDAS = ["SKU", "Código de barras", "Nome", "Grupo", "Contado", "Vendido", "Final", "Diferença", "Cupons"];
+  function csvDeVendas(linhas) {
+    const corpo = linhas.map((l) => [texto(l.desconhecido ? "" : l.sku), texto(l.codigo), l.nome, l.grupo, l.contado, l.vendido, l.final, l.diferenca, l.cupons.join(" / ")].map((c, i) => i === 1 || i === 0 ? c : campoCSV(c)).join(";"));
+    return `${COLUNAS_CSV_VENDAS.join(";")}\r
+${corpo.join("\r\n")}${corpo.length ? "\r\n" : ""}`;
+  }
+
   // js/src/db.js
   var DB_NAME = "bipabip_db";
-  var DB_VERSION = 2;
+  var DB_VERSION = 3;
   var _dbPromise = null;
   function abrirDB() {
     if (_dbPromise) return _dbPromise;
@@ -1777,6 +1865,11 @@
         }
         if (!db.objectStoreNames.contains("config")) {
           db.createObjectStore("config", { keyPath: "key" });
+        }
+        if (!db.objectStoreNames.contains("vendas")) {
+          const s = db.createObjectStore("vendas", { keyPath: "id", autoIncrement: true });
+          s.createIndex("sessaoId", "sessaoId", { unique: false });
+          s.createIndex("chave", "chave", { unique: false });
         }
       };
       req.onsuccess = () => resolve(req.result);
@@ -1840,6 +1933,13 @@
     return tx(db, ["itens"], "readonly", async (t) => {
       const idx = t.objectStore("itens").index("sessaoId");
       return await reqProm(idx.getAll(IDBKeyRange.only(sessaoId)));
+    });
+  }
+  async function obterVendasSessao(sessaoId) {
+    const db = await abrirDB();
+    return tx(db, ["vendas"], "readonly", async (t) => {
+      const todos = await reqProm(t.objectStore("vendas").index("sessaoId").getAll(IDBKeyRange.only(sessaoId)));
+      return todos.sort((a, b) => a.id - b.id);
     });
   }
 
@@ -1946,14 +2046,29 @@
   }
 
   // js/src/util.js
+  function carimboArquivo(data = /* @__PURE__ */ new Date()) {
+    const p = (n) => String(n).padStart(2, "0");
+    return data.getFullYear().toString() + p(data.getMonth() + 1) + p(data.getDate()) + "_" + p(data.getHours()) + p(data.getMinutes()) + p(data.getSeconds());
+  }
   function formatarDataHora(iso) {
     if (!iso) return "—";
     const d = new Date(iso);
     const p = (n) => String(n).padStart(2, "0");
     return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
   }
-  function escapar(texto) {
-    return String(texto ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  function baixarArquivo(nome, conteudo, tipo = "text/csv;charset=utf-8") {
+    const blob = new Blob(["\uFEFF" + conteudo], { type: tipo });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = nome;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1e4);
+  }
+  function escapar(texto2) {
+    return String(texto2 ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
 
   // js/src/analise.js
@@ -1974,6 +2089,26 @@
       });
     });
     return base2;
+  }
+  function resumoDeVendas(descontado, base2, produtos2, desconhecidosContados, nomesContados = /* @__PURE__ */ new Map()) {
+    const codigosPorSku = /* @__PURE__ */ new Map();
+    produtos2.forEach((p) => {
+      if (!String(p.ean).startsWith("SEM-EAN:")) codigosPorSku.set(p.sku, [...codigosPorSku.get(p.sku) || [], p.ean]);
+    });
+    const descricoes = /* @__PURE__ */ new Map();
+    descontado.vendido.forEach((v, sku) => {
+      const info = base2.get(sku);
+      descricoes.set(sku, { descricao: info && info.descricao || nomesContados.get(sku) || "", grupoLinha: info && info.grupoLinha || "", codigos: (codigosPorSku.get(sku) || []).join(" / ") });
+    });
+    const resumo = listasDeVendas(descontado, descricoes, desconhecidosContados);
+    resumo.unidades = resumo.vendas.reduce((a, l) => a + l.vendido, 0);
+    return resumo;
+  }
+  function resumirVendas(sessoes, produtos2 = [], desconhecidos = []) {
+    const descontado = aplicarVendas(sessoes);
+    const contados = /* @__PURE__ */ new Map();
+    desconhecidos.forEach((d) => contados.set(d.ean, (contados.get(d.ean) || 0) + d.qtd));
+    return { descontado, vendas: resumoDeVendas(descontado, mapaBase(produtos2), produtos2, contados) };
   }
   function textoSetores(setores) {
     return [...setores.entries()].map(([setor, qtd]) => `${setor} ${formatarQtd(qtd)}`).join(" · ");
@@ -2009,6 +2144,7 @@
     return Promise.all(sessoes.map(async (s) => {
       const itens = (await obterItensSessao(s.id)).filter((i) => i.qtd !== 0);
       const desconhecido = (i) => String(i.chave).startsWith("DESCONHECIDO:");
+      const vendas = vendasAtivas(await obterVendasSessao(s.id)).map((v) => ({ chave: v.chave, qtd: v.qtd, cupom: v.cupom, ts: v.ts }));
       return {
         id: s.id,
         setor: s.setor,
@@ -2023,7 +2159,8 @@
           descricao: i.descricao,
           qtd: i.qtd
         })),
-        desconhecidos: itens.filter(desconhecido).map((i) => ({ ean: i.ean, qtd: i.qtd }))
+        desconhecidos: itens.filter(desconhecido).map((i) => ({ ean: i.ean, qtd: i.qtd })),
+        vendas
       };
     }));
   }
@@ -2040,7 +2177,7 @@
         zipDeOutroBalanco++;
         continue;
       }
-      porId.set(id, { ...s, id, desconhecidos: s.desconhecidos || [], fonte: "zip" });
+      porId.set(id, { ...s, id, desconhecidos: s.desconhecidos || [], vendas: s.vendas || [], fonte: "zip" });
     }
     for (const s of nuvem2.sessoes) {
       const doZip = porId.get(s.id);
@@ -2064,8 +2201,121 @@
   async function obterConsolidacao() {
     const c = await getConfig(CHAVE_CONSOLIDACAO, null);
     if (!c) return null;
-    const sessoes = c.sessoes.map((s) => ({ ...s, desconhecidos: s.desconhecidos || [], itens: s.itens.map((i) => ({ sku: i.sku, qtd: i.qtd })) }));
+    const sessoes = c.sessoes.map((s) => ({ ...s, desconhecidos: s.desconhecidos || [], vendas: s.vendas || [], itens: s.itens.map((i) => ({ sku: i.sku, qtd: i.qtd })) }));
     return { ...c, sessoes, estoqueManual: c.estoqueManual ? new Map(c.estoqueManual) : null };
+  }
+
+  // js/src/listaVendas.js
+  var fmt = (n) => (Number(n) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
+  var comparar = (a, b) => String(a).localeCompare(String(b), "pt-BR", { numeric: true, sensitivity: "base" });
+  var LISTAS = {
+    vendas: {
+      titulo: "Vendas durante o balanço",
+      ajuda: "Cada produto vendido enquanto se contava. Final = Contado − Vendido, somando todos os computadores. O estoque do Onepet não entra na conta.",
+      unidade: ["produto", "produtos"],
+      colunas: [["sku", "SKU"], ["codigo", "Código de barras"], ["nome", "Nome"], ["grupo", "Grupo"], ["contado", "Contado"], ["vendido", "Vendido"], ["final", "Final"], ["cupons", "Cupons"]]
+    },
+    maiores: {
+      titulo: "Vendas maiores que a contagem",
+      ajuda: "Foi vendido mais do que foi contado: o Final fica em 0 e a diferença abaixo precisa de conferência (item contado a menos, venda lançada a mais ou cupom repetido).",
+      unidade: ["produto", "produtos"],
+      colunas: [["sku", "SKU"], ["codigo", "Código de barras"], ["nome", "Nome"], ["contado", "Contado"], ["vendido", "Vendido"], ["diferenca", "Diferença"], ["cupons", "Cupons"]]
+    }
+  };
+  var NUMERICAS = /* @__PURE__ */ new Set(["contado", "vendido", "final", "diferenca"]);
+  var valorCelula = (l, k) => k === "cupons" ? l.cupons.join(" / ") : k === "sku" ? l.sku : l[k];
+  var textoCelula = (l, k) => NUMERICAS.has(k) ? fmt(l[k]) : escapar(valorCelula(l, k));
+  function abrirListaVendas(chave, linhas) {
+    const lista = LISTAS[chave];
+    const estado = { busca: "", coluna: null, sentido: 1 };
+    const overlay = document.createElement("div");
+    overlay.className = "lista-overlay";
+    overlay.innerHTML = `<div class="lista-caixa" role="dialog" aria-modal="true" aria-label="${escapar(lista.titulo)}">
+    <div class="so-imprimir"><img class="logo" src="icons/logo-cabecalho.png" alt="Pet's Go"><p>Impresso em ${escapar((/* @__PURE__ */ new Date()).toLocaleString("pt-BR"))}</p></div>
+    <h2>${escapar(lista.titulo)}</h2>
+    <p class="lista-contagem" aria-live="polite"></p>
+    <p class="nota">${escapar(lista.ajuda)}</p>
+    <div class="row nao-imprimir lista-acoes">
+      <input type="search" data-busca placeholder="Procurar por SKU, nome, código ou cupom" autocomplete="off">
+      <button data-csv class="primary"><i class="ic ic-baixar" aria-hidden="true"></i>Exportar CSV</button>
+      <button data-imprimir><i class="ic ic-imprimir" aria-hidden="true"></i>Imprimir</button>
+      <button data-fechar class="ghost">Fechar</button>
+    </div>
+    <div class="tabela-scroll"><table><thead><tr>${lista.colunas.map(([k, r]) => `<th data-col="${k}" tabindex="0" role="button">${r}</th>`).join("")}</tr></thead><tbody></tbody></table></div>
+  </div>`;
+    document.body.appendChild(overlay);
+    document.body.classList.add("lista-aberta");
+    const corpo = overlay.querySelector("tbody");
+    let visiveis = [];
+    function desenhar() {
+      const termo = chaveTexto(estado.busca);
+      visiveis = linhas.filter((l) => !termo || chaveTexto(`${l.sku} ${l.nome} ${l.codigo} ${l.cupons.join(" ")}`).includes(termo));
+      if (estado.coluna) {
+        const k = estado.coluna;
+        visiveis = visiveis.slice().sort((a, b) => estado.sentido * (NUMERICAS.has(k) ? a[k] - b[k] : comparar(valorCelula(a, k), valorCelula(b, k))));
+      }
+      corpo.innerHTML = visiveis.map((l) => `<tr>${lista.colunas.map(([k]) => `<td${NUMERICAS.has(k) ? ' style="text-align:right"' : ""}>${textoCelula(l, k)}</td>`).join("")}</tr>`).join("") || `<tr><td colspan="${lista.colunas.length}">Nenhum produto com esse filtro.</td></tr>`;
+      const n = (x) => `${x.toLocaleString("pt-BR")} ${x === 1 ? lista.unidade[0] : lista.unidade[1]}`;
+      overlay.querySelector(".lista-contagem").textContent = visiveis.length === linhas.length ? n(linhas.length) : `Mostrando ${n(visiveis.length)} de ${linhas.length.toLocaleString("pt-BR")}`;
+      overlay.querySelectorAll("th[data-col]").forEach((th) => {
+        th.setAttribute("aria-sort", th.dataset.col !== estado.coluna ? "none" : estado.sentido > 0 ? "ascending" : "descending");
+      });
+    }
+    function fechar() {
+      overlay.remove();
+      window.removeEventListener("keydown", aoTeclar, true);
+      if (!document.querySelector(".lista-overlay")) document.body.classList.remove("lista-aberta");
+    }
+    function aoTeclar(ev) {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+        fechar();
+      }
+    }
+    window.addEventListener("keydown", aoTeclar, true);
+    const ordenar = (th) => {
+      estado.sentido = estado.coluna === th.dataset.col ? -estado.sentido : 1;
+      estado.coluna = th.dataset.col;
+      desenhar();
+    };
+    overlay.querySelectorAll("th[data-col]").forEach((th) => {
+      th.addEventListener("click", () => ordenar(th));
+      th.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          ordenar(th);
+        }
+      });
+    });
+    overlay.querySelector("[data-busca]").addEventListener("input", (ev) => {
+      estado.busca = ev.target.value;
+      desenhar();
+    });
+    overlay.querySelector("[data-csv]").addEventListener("click", () => baixarArquivo(`VENDAS_BALANCO_${chave}_${carimboArquivo()}.csv`, csvDeVendas(visiveis)));
+    overlay.querySelector("[data-imprimir]").addEventListener("click", () => window.print());
+    overlay.querySelector("[data-fechar]").addEventListener("click", fechar);
+    desenhar();
+    overlay.querySelector("[data-fechar]").focus();
+  }
+  function mostrarBlocoVendas(blocos, resultado) {
+    const v = resultado.vendas;
+    let html = "";
+    if (v && v.vendas.length) {
+      html = `<div class="aviso-base ok bloco-vendas">Venda durante o balanço: ${fmt(v.unidades)} unidade(s) de ${v.vendas.length.toLocaleString("pt-BR")} produto(s) já descontadas da contagem (Final = Contado − Vendido).
+      <button type="button" class="ghost ver-lista nao-imprimir" data-vendas="vendas">Ver as vendas</button></div>`;
+      if (v.maiores.length) {
+        html += `<div class="aviso-base atencao bloco-vendas">${v.maiores.length === 1 ? "1 produto teve" : `${v.maiores.length.toLocaleString("pt-BR")} produtos tiveram`} venda maior que a contagem: o Final fica em 0.
+        <button type="button" class="ghost ver-lista nao-imprimir" data-vendas="maiores">Ver quais são</button>
+        <small>É só um aviso: nada foi bloqueado. Confira a contagem desses itens e os cupons.</small></div>`;
+      }
+    }
+    blocos.filter(Boolean).forEach((bloco) => {
+      bloco.innerHTML = html;
+      bloco.querySelectorAll("[data-vendas]").forEach((b) => {
+        b.addEventListener("click", () => abrirListaVendas(b.dataset.vendas, b.dataset.vendas === "maiores" ? v.maiores : v.vendas));
+      });
+    });
   }
 
   // js/src/ui.js
@@ -2232,16 +2482,22 @@
     $("infoBalanco").textContent = `Aberto em ${hora(dados.balanco.iniciadoEm)} · última atualização: ${dados.atualizadoEm ? formatarDataHora(dados.atualizadoEm) : "aguardando"}`;
     const agora = Date.now();
     const sessoes = dados.sessoes;
+    const { descontado, vendas } = resumirVendas(sessoes, produtos, sessoes.flatMap((s) => s.desconhecidos || []));
     const porSku = /* @__PURE__ */ new Map();
-    sessoes.forEach((s) => s.itens.forEach((i) => {
-      const linha = porSku.get(i.sku) || { sku: i.sku, total: 0, origem: /* @__PURE__ */ new Map() };
+    descontado.sessoes.forEach((s) => s.itens.forEach((i) => {
+      const linha = porSku.get(i.sku) || { sku: i.sku, total: 0, contado: 0, vendido: descontado.vendido.get(i.sku) || 0, origem: /* @__PURE__ */ new Map() };
       linha.total += i.qtd;
+      linha.contado += i.bruto;
       const origem = `${s.setor} [${s.dispositivo}]`;
-      linha.origem.set(origem, (linha.origem.get(origem) || 0) + i.qtd);
+      linha.origem.set(origem, (linha.origem.get(origem) || 0) + i.bruto);
       porSku.set(i.sku, linha);
     }));
+    descontado.vendido.forEach((v, chave) => {
+      if (!chave.startsWith("DESCONHECIDO:") && !porSku.has(chave)) porSku.set(chave, { sku: chave, total: 0, contado: 0, vendido: v, origem: /* @__PURE__ */ new Map() });
+    });
+    mostrarBlocoVendas([$("blocoVendasPainel")], { vendas });
     $("kUnidades").textContent = formatarQtd(sessoes.reduce((a, s) => a + unidades(s), 0));
-    $("kSkus").textContent = formatarQtd([...porSku.values()].filter((l) => l.total !== 0).length);
+    $("kSkus").textContent = formatarQtd([...porSku.values()].filter((l) => l.contado !== 0).length);
     const comContato = dados.dispositivos.filter((d) => agora - d.vistoEm < SEM_CONTATO_MS);
     $("kOnline").textContent = `${comContato.length} de ${dados.dispositivos.length}`;
     const avisos = [];
@@ -2273,7 +2529,7 @@
     $("tSessoes").innerHTML = sessoes.map((s) => `<tr><td>${escapar(s.setor)}</td><td>${escapar(s.operador)}</td><td>${escapar(s.dispositivo)}</td><td>${escapar(s.status)}${s.fonte === "zip" ? " (.zip)" : ""}</td><td>${s.itens.length}</td><td>${formatarQtd(unidades(s))}</td><td>${hora(s.ultimaLeitura || s.fim)}</td></tr>`).join("") || '<tr><td colspan="7">Nenhuma sessão neste balanço ainda.</td></tr>';
     const termo = chaveTexto($("buscaConsolidado").value);
     const linhas = [...porSku.values()].map((l) => ({ ...l, nome: (base.get(l.sku) || {}).descricao || "" })).filter((l) => !termo || chaveTexto(l.sku).includes(termo) || chaveTexto(l.nome).includes(termo)).sort((a, b) => a.sku.localeCompare(b.sku, "pt-BR", { numeric: true }));
-    $("tConsolidado").innerHTML = linhas.slice(0, MAX_LINHAS).map((l) => `<tr><td>${escapar(l.sku)}</td><td>${escapar(l.nome)}</td><td><b>${formatarQtd(l.total)}</b></td><td>${escapar(textoSetores(l.origem))}</td></tr>`).join("") || '<tr><td colspan="4">Nada contado ainda.</td></tr>';
+    $("tConsolidado").innerHTML = linhas.slice(0, MAX_LINHAS).map((l) => `<tr><td>${escapar(l.sku)}</td><td>${escapar(l.nome)}</td><td>${formatarQtd(l.contado)}</td><td>${l.vendido ? formatarQtd(l.vendido) : "—"}</td><td><b>${formatarQtd(l.total)}</b></td><td>${escapar(textoSetores(l.origem))}</td></tr>`).join("") || '<tr><td colspan="6">Nada contado ainda.</td></tr>';
     $("notaConsolidado").textContent = linhas.length > MAX_LINHAS ? `Mostrando ${MAX_LINHAS} de ${linhas.length}. Use a busca; a lista completa sai no Dashboard.` : "";
     avisos.push(...avisosContagem(sessoes, produtos));
     if (!base.size) avisos.unshift("Este computador não tem a base do Onepet: importe em Configurações para a lista ser enviada aos outros e para ver valores.");
@@ -2294,12 +2550,12 @@
     const p = nuvem.gestor.publicacao;
     const info = await getConfig("baseImportInfo", null);
     $("btnPublicarMesmoAssim").classList.toggle("hidden", !(p && p.situacao === "confirmar"));
-    let texto;
-    if (p && p.situacao === "enviando") texto = `Enviando… parte ${p.parte} de ${p.partes}.`;
-    else if (p && p.situacao === "confirmar") texto = `ATENÇÃO: a base importada agora tem ${p.novos} produtos e a que está nos computadores tem ${p.produtos}. Confira se o arquivo é o certo.`;
-    else if (p) texto = `Enviada: ${p.produtos.toLocaleString("pt-BR")} produtos, ${formatarDataHora(p.publicadoEm)}.`;
-    else texto = info && info.origem !== "nuvem" ? "Verificando…" : "Nenhuma base do Onepet importada neste computador ainda.";
-    $("infoBase").textContent = texto;
+    let texto2;
+    if (p && p.situacao === "enviando") texto2 = `Enviando… parte ${p.parte} de ${p.partes}.`;
+    else if (p && p.situacao === "confirmar") texto2 = `ATENÇÃO: a base importada agora tem ${p.novos} produtos e a que está nos computadores tem ${p.produtos}. Confira se o arquivo é o certo.`;
+    else if (p) texto2 = `Enviada: ${p.produtos.toLocaleString("pt-BR")} produtos, ${formatarDataHora(p.publicadoEm)}.`;
+    else texto2 = info && info.origem !== "nuvem" ? "Verificando…" : "Nenhuma base do Onepet importada neste computador ainda.";
+    $("infoBase").textContent = texto2;
   }
   $("btnEntrarNuvem").addEventListener("click", async (ev) => {
     $("contaErro").textContent = "";

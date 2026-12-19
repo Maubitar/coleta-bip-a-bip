@@ -4,10 +4,11 @@ import { signInAnonymously } from 'firebase/auth';
 import { doc, getDoc, setDoc, updateDoc, deleteDoc, onSnapshot, serverTimestamp } from 'firebase/firestore';
 import { abrirNuvem, comPrazo, explicarErro } from './nuvemApp.js';
 import {
-  listarSessoes, atualizarSessao, fotografarSessao, medirSessao, getConfig, setConfig, mudarConfig,
+  listarSessoes, atualizarSessao, fotografarSessao, medirSessao, medirVendas, obterVendasSessao, getConfig, setConfig, mudarConfig,
   importarProdutos, contarProdutos,
 } from './db.js';
 import { separarItens, codificarQuantidades, produtosDasLinhas } from './fotografia.js';
+import { codificarVendas, vendasAtivas } from './vendas.js';
 import { nomeDispositivoPadrao, uuid } from './util.js';
 import { VERSAO } from './versao.js';
 
@@ -16,7 +17,9 @@ const INTERVALO_ENVIO_MS = 10000;
 const INTERVALO_TIQUE_MS = 2000;
 const INTERVALO_PRESENCA_MS = 60000;
 
-export const situacao = { tipo: 'desligada', pendentes: 0, erro: '', balanco: null, aparelho: null };
+export const situacao = { tipo: 'desligada', pendentes: 0, erro: '', balanco: null, aparelho: null, regrasAntigas: false };
+const TEXTO_REGRAS_ANTIGAS = 'As vendas deste computador ainda NÃO estão chegando ao gestor: as regras do Firestore na nuvem são as antigas. A contagem segue normal. Avise o gestor para publicar as regras novas (GUIA_FIREBASE.md, passo 6).';
+const ESPERA_REGRAS_MS = 5 * 60000;
 let mudou = () => {};
 export function aoMudarSituacao(fn) { mudou = fn; }
 
@@ -131,7 +134,7 @@ function enviar(chave, gravar, confirmado) {
   if (emVoo.has(chave)) return;
   emVoo.set(chave, Date.now());
   gravar()
-    .then(async () => { await confirmado(); situacao.erro = ''; })
+    .then(async () => { await confirmado(); situacao.erro = situacao.regrasAntigas ? TEXTO_REGRAS_ANTIGAS : ''; })
     .catch((e) => { ultimoEnvio.set(chave, Date.now() + 20000); falhou(e); })
     .finally(() => { emVoo.delete(chave); sincronizar(); });
 }
@@ -180,9 +183,13 @@ async function passada() {
     }
     const ultimo = enviado[s.id] || { assinatura: '', registros: 0 };
     const medida = await medirSessao(s.id);
-    const assinatura = `${s.balancoId}|${medida.versao}|${s.status}|${s.fim || ''}`;
-    if (assinatura === ultimo.assinatura) continue;
-    pendentes += Math.max(medida.registros - ultimo.registros, 1);
+    const vendas = await medirVendas(s.id);
+    // sem venda registrada a assinatura é a mesma de sempre (3.0.x)
+    const assinatura = `${s.balancoId}|${medida.versao}|${s.status}|${s.fim || ''}${vendas.versao ? `|v${vendas.versao}` : ''}`;
+    // regras antigas na nuvem recusaram as vendas: só tenta de novo de tempos em tempos
+    const semVendas = ultimo.assinatura === `${assinatura}|sem-vendas`;
+    if (assinatura === ultimo.assinatura || (semVendas && Date.now() - (ultimo.tentouEm || 0) < ESPERA_REGRAS_MS)) continue;
+    pendentes += Math.max(medida.registros - ultimo.registros + vendas.registros - (ultimo.vendas || 0), 1);
     if (!s.balancoId) continue; // ainda sem balanço conhecido (nunca teve internet desde o pareamento)
 
     const urgente = s.status === 'finalizada';
@@ -198,11 +205,33 @@ async function passada() {
       totalUnidades: skus.reduce((a, [, q]) => a + q, 0) + desconhecidos.reduce((a, [, q]) => a + q, 0),
       ultimaLeitura: foto.ultimaLeitura, atualizadoEm: serverTimestamp(), versaoApp: VERSAO,
     };
-    const enviada = `${s.balancoId}|${foto.versao}|${s.status}|${s.fim || ''}`;
+    // Vendas do balanço (SKU, quantidade, nº do cupom e hora — nunca valores). O documento inteiro
+    // é regravado, então reenviar não soma e uma venda desfeita simplesmente some.
+    let enviadasVendas = 0;
+    if (vendas.versao) {
+      const registros = await obterVendasSessao(s.id);
+      documento.vendas = codificarVendas(vendasAtivas(registros));
+      documento.vendasVersao = Math.max(...registros.map((r) => r.id));
+      enviadasVendas = registros.length;
+    }
+    const enviada = `${s.balancoId}|${foto.versao}|${s.status}|${s.fim || ''}${vendas.versao ? `|v${documento.vendasVersao}` : ''}`;
     ultimoEnvio.set(`s:${s.id}`, Date.now());
+    let semVendasNaNuvem = false;
     enviar(`s:${s.id}`,
-      () => setDoc(doc(nuvem.banco, 'balancos', s.balancoId, 'sessoes', `${uid}_${s.id}`), documento),
-      () => mudarConfig('nuvemEnviado', {}, (m) => ({ ...m, [s.id]: { assinatura: enviada, registros: foto.registros } })));
+      () => setDoc(doc(nuvem.banco, 'balancos', s.balancoId, 'sessoes', `${uid}_${s.id}`), documento).catch(async (e) => {
+        if (e.code !== 'permission-denied' || documento.vendas === undefined) throw e;
+        // as regras publicadas ainda são as da 3.0.x: manda a contagem sem as vendas (e avisa na tela)
+        const { vendas: _v, vendasVersao: _vv, ...semVendasDoc } = documento;
+        await setDoc(doc(nuvem.banco, 'balancos', s.balancoId, 'sessoes', `${uid}_${s.id}`), semVendasDoc);
+        semVendasNaNuvem = true;
+      }),
+      async () => {
+        if (semVendasNaNuvem) situacao.regrasAntigas = true;
+        else if (documento.vendas !== undefined) situacao.regrasAntigas = false;
+        await mudarConfig('nuvemEnviado', {}, (m) => ({ ...m, [s.id]: { assinatura: semVendasNaNuvem ? `${enviada}|sem-vendas` : enviada, registros: foto.registros, vendas: enviadasVendas, tentouEm: Date.now() } }));
+        if (semVendasNaNuvem) { situacao.erro = TEXTO_REGRAS_ANTIGAS; }
+        window.dispatchEvent(new Event('bip:nuvem'));
+      });
   }
 
   // "estou aqui": quem conta, onde, e quanto ainda falta enviar

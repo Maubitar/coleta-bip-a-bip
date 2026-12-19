@@ -1,6 +1,7 @@
 // De onde vêm os números do Dashboard: sessões deste computador (inclusive em andamento)
 // ou os .zip importados no Consolidador.
-import { listarSessoes, obterItensSessao, getConfig, setConfig } from './db.js';
+import { listarSessoes, obterItensSessao, obterVendasSessao, getConfig, setConfig } from './db.js';
+import { vendasAtivas } from './vendas.js';
 import { mapaBase } from './analise.js';
 
 const CHAVE_CONSOLIDACAO = 'consolidacaoAtual';
@@ -28,6 +29,7 @@ export async function carregarSessoesDoDispositivo() {
   return Promise.all(sessoes.map(async (s) => {
     const itens = (await obterItensSessao(s.id)).filter((i) => i.qtd !== 0);
     const desconhecido = (i) => String(i.chave).startsWith('DESCONHECIDO:');
+    const vendas = vendasAtivas(await obterVendasSessao(s.id)).map((v) => ({ chave: v.chave, qtd: v.qtd, cupom: v.cupom, ts: v.ts }));
     return {
       id: s.id, setor: s.setor, operador: s.operador, inicio: s.inicio, fim: s.fim, status: s.status, dispositivo: s.maquina,
       balancoId: s.balancoId,
@@ -35,6 +37,7 @@ export async function carregarSessoesDoDispositivo() {
         sku: i.sku, descricao: i.descricao, qtd: i.qtd,
       })),
       desconhecidos: itens.filter(desconhecido).map((i) => ({ ean: i.ean, qtd: i.qtd })),
+      vendas,
     };
   }));
 }
@@ -52,7 +55,7 @@ export async function carregarConsolidadoAutomatico() {
   for (const s of zip ? zip.sessoes : []) {
     const id = s.sessao_id || s.id;
     if (s.inicio && s.inicio < balanco.iniciadoEm) { zipDeOutroBalanco++; continue; }
-    porId.set(id, { ...s, id, desconhecidos: s.desconhecidos || [], fonte: 'zip' });
+    porId.set(id, { ...s, id, desconhecidos: s.desconhecidos || [], vendas: s.vendas || [], fonte: 'zip' });
   }
   for (const s of nuvem.sessoes) {
     const doZip = porId.get(s.id);
@@ -89,6 +92,6 @@ export async function obterConsolidacao() {
   const c = await getConfig(CHAVE_CONSOLIDACAO, null);
   if (!c) return null;
   // consolidações guardadas por versões antigas traziam preço do arquivo: vale só a base
-  const sessoes = c.sessoes.map((s) => ({ ...s, desconhecidos: s.desconhecidos || [], itens: s.itens.map((i) => ({ sku: i.sku, qtd: i.qtd })) }));
+  const sessoes = c.sessoes.map((s) => ({ ...s, desconhecidos: s.desconhecidos || [], vendas: s.vendas || [], itens: s.itens.map((i) => ({ sku: i.sku, qtd: i.qtd })) }));
   return { ...c, sessoes, estoqueManual: c.estoqueManual ? new Map(c.estoqueManual) : null };
 }

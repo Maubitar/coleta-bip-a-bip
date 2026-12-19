@@ -1,4 +1,5 @@
-import { obterItensSessao, obterLogSessao } from './db.js';
+import { obterItensSessao, obterLogSessao, obterVendasSessao } from './db.js';
+import { vendasAtivas } from './vendas.js';
 import { carimboArquivo, limparParaArquivo } from './util.js';
 import { gerarCSV } from './csv.js';
 import { criarZip } from './zip.js';
@@ -37,11 +38,23 @@ export async function exportarArquivosSessao(sessao) {
     desconhecidos.map((i) => ({ ean: i.ean, qtd: i.qtd }))
   );
 
-  const zip = criarZip([
+  const arquivos = [
     { nome: `${base}_sessao.csv`, conteudo: csvSessao },
     { nome: `${base}_log.csv`, conteudo: csvLog },
     { nome: `${base}_desconhecidos.csv`, conteudo: csvDesconhecidos },
-  ]);
+  ];
+  // Vendas durante o balanço (só quando houve): SKU, quantidade, cupom e hora — sem preço nenhum.
+  const vendas = vendasAtivas(await obterVendasSessao(sessao.id));
+  if (vendas.length) {
+    arquivos.push({
+      nome: `${base}_vendas.csv`,
+      conteudo: gerarCSV(
+        ['ts', 'sku_ou_desconhecido', 'qtd', 'cupom', 'setor', 'operador', 'dispositivo', 'sessao_id'],
+        vendas.map((v) => ({ ts: new Date(v.ts).toISOString(), sku_ou_desconhecido: v.chave, qtd: v.qtd, cupom: v.cupom || '', setor: sessao.setor, operador: sessao.operador, dispositivo: sessao.maquina, sessao_id: sessao.id }))
+      ),
+    });
+  }
+  const zip = criarZip(arquivos);
   baixarArquivoBlob(`${base}.zip`, zip);
 }
 

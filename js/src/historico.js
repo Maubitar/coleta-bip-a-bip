@@ -1,5 +1,7 @@
 import './swRegistro.js';
-import { listarSessoes, obterItensSessao, obterLogSessao, excluirSessao } from './db.js';
+import { listarSessoes, obterItensSessao, obterLogSessao, obterVendasSessao, excluirSessao } from './db.js';
+import { vendasAtivas, ehDesconhecido, codigoDoDesconhecido } from './vendas.js';
+import { escapar } from './util.js';
 import { formatarDataHora } from './util.js';
 import { toast, abrirModal } from './ui.js';
 import { exportarArquivosSessao } from './exportarSessao.js';
@@ -67,6 +69,8 @@ async function abrirDetalhe(sessaoId) {
   const skus = itens.filter((i) => !String(i.chave).startsWith('DESCONHECIDO:')).sort((a, b) => a.sku.localeCompare(b.sku));
   const desconhecidos = itens.filter((i) => String(i.chave).startsWith('DESCONHECIDO:'));
   const log = await obterLogSessao(sessaoId);
+  const vendasTodas = (await obterVendasSessao(sessaoId)).filter((v) => v.tipo === 'venda');
+  const valem = new Set(vendasAtivas(await obterVendasSessao(sessaoId)).map((v) => v.id));
 
   document.getElementById('detalheResumo').innerHTML = `
     <h2>${sessao.setor} — ${sessao.operador}</h2>
@@ -81,6 +85,9 @@ async function abrirDetalhe(sessaoId) {
   document.getElementById('detalheItens').innerHTML = skus.map((i) => `<tr><td>${i.sku}</td><td>${i.descricao || ''}</td><td>${i.qtd}</td></tr>`).join('') || '<tr><td colspan="3" style="color:var(--text-dim)">Nenhum item.</td></tr>';
   document.getElementById('detalheDesconhecidos').innerHTML = desconhecidos.map((i) => `<tr><td>${i.ean}</td><td>${i.qtd}</td></tr>`).join('') || '<tr><td colspan="2" style="color:var(--text-dim)">Nenhum desconhecido.</td></tr>';
   document.getElementById('detalheLog').innerHTML = log.map((r) => `<tr><td>${formatarDataHora(r.ts)}</td><td>${r.chave || '—'}</td><td>${r.delta}</td><td>${r.origem}${r.viaVariacao ? ' (variação do zero à esquerda)' : ''}</td></tr>`).join('') || '<tr><td colspan="4" style="color:var(--text-dim)">Sem eventos.</td></tr>';
+
+  document.getElementById('cardDetalheVendas').classList.toggle('hidden', vendasTodas.length === 0);
+  document.getElementById('detalheVendas').innerHTML = vendasTodas.map((v) => `<tr><td>${formatarDataHora(new Date(v.ts).toISOString())}</td><td>${escapar(v.operador)}</td><td>${escapar(v.maquina)}</td><td>${escapar(ehDesconhecido(v.chave) ? `Desconhecido: ${codigoDoDesconhecido(v.chave)}` : `${v.sku} ${v.descricao || ''}`)}</td><td>−${v.qtd}</td><td>${escapar(v.cupom || '—')}</td><td>${valem.has(v.id) ? 'vale' : 'desfeita'}</td></tr>`).join('');
 
   viewLista.classList.add('hidden');
   viewDetalhe.classList.remove('hidden');

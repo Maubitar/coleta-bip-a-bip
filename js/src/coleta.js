@@ -4,8 +4,11 @@ import {
   registrarLeitura, definirQuantidadeManual, desfazerUltimaLeitura, registrarMarcador,
   obterItensSessao, obterLogSessao, getConfig, setConfig,
   obterTodosProdutos, listarCorrecoes,
+  identificarVenda, registrarVenda, desfazerUltimaVenda, obterVendasSessao, vendasDaChave, contadoLocal,
 } from './db.js';
-import { uuid, agoraISO, formatarDataHora, nomeDispositivoPadrao, tocarBip, tocarAlerta, distanciaEdicaoAteUm } from './util.js';
+import { uuid, agoraISO, formatarDataHora, nomeDispositivoPadrao, tocarBip, tocarAlerta, tocarVenda, distanciaEdicaoAteUm } from './util.js';
+import { limparCupom, lerQuantidadeVenda, vendasAtivas, aplicarVendas, ehDesconhecido, codigoDoDesconhecido } from './vendas.js';
+import { carregarConsolidadoAutomatico } from './fontes.js';
 import { toast, abrirModal, confirmar } from './ui.js';
 import { exportarArquivosSessao } from './exportarSessao.js';
 import { renderizarStatusBase } from './statusBase.js';
@@ -28,6 +31,7 @@ const views = {
 };
 function mostrarView(nome) {
   Object.entries(views).forEach(([k, el]) => el.classList.toggle('hidden', k !== nome));
+  if (nome !== 'contagem' && modoVenda) definirModoVenda(false, { silencioso: true });
 }
 
 // Estado da sessão ativa em memória
@@ -285,6 +289,8 @@ async function entrarNaSessao(sessaoId) {
   }
 
   mostrarView('contagem');
+  if (modoVenda) definirModoVenda(false, { silencioso: true }); // o modo venda sempre começa desligado
+  await carregarVendasDaSessao();
   elInputLeitura.value = '';
   elInputLeitura.focus();
 }
@@ -313,6 +319,10 @@ async function conferirBalanco() {
   document.getElementById('avisoBalancoAntigo').classList.toggle('hidden', !(s && s.balancoId && s.balancoId !== balanco.balancoId));
 }
 window.addEventListener('bip:nuvem', conferirBalanco);
+window.addEventListener('bip:nuvem', () => {
+  const n = window.BipNuvem && window.BipNuvem.situacao;
+  document.getElementById('avisoRegrasVendas').classList.toggle('hidden', !(n && n.regrasAntigas));
+});
 
 function metaAtual() {
   return { setor: sessaoAtual.setor, operador: sessaoAtual.operador, maquina };
@@ -436,15 +446,18 @@ elInputLeitura.addEventListener('keydown', async (ev) => {
     ev.preventDefault();
     const valor = elInputLeitura.value;
     elInputLeitura.value = '';
-    await processarLeitura(valor);
+    if (modoVenda) await processarVenda(valor);
+    else await processarLeitura(valor);
   } else if (ev.key === 'Backspace' && elInputLeitura.value === '') {
     ev.preventDefault();
-    await executarDesfazer();
+    if (modoVenda) await executarDesfazerVenda();
+    else await executarDesfazer();
   }
 });
 elInputLeitura.addEventListener('blur', () => {
   if (!views.contagem.classList.contains('hidden')) {
-    setTimeout(() => elInputLeitura.focus(), 50);
+    // nos campos do modo venda (cupom, quantidade) o operador digita à vontade
+    setTimeout(() => { if (!(document.activeElement && document.activeElement.hasAttribute('data-livre'))) elInputLeitura.focus(); }, 50);
   }
 });
 
@@ -470,9 +483,10 @@ async function executarDesfazer() {
     toast('Erro ao desfazer: ' + e.message, 'erro');
   }
 }
-document.getElementById('btnDesfazer').addEventListener('click', executarDesfazer);
+document.getElementById('btnDesfazer').addEventListener('click', () => (modoVenda ? executarDesfazerVenda() : executarDesfazer()));
 
 async function abrirModalQtdManual() {
+  if (modoVenda) { elQtdVenda.focus(); elQtdVenda.select(); return; } // no modo venda o F2 vai para a quantidade vendida
   if (!itemAtualChave) { toast('Nenhum item selecionado ainda.', 'aviso'); return; }
   if (sugestaoPendente) esconderSugestao();
   const itens = await obterItensSessao(sessaoAtual.id);
@@ -594,13 +608,221 @@ async function concluir() {
 document.getElementById('btnBaixarZip').addEventListener('click', () => exportarArquivosSessao(sessaoAtual));
 document.getElementById('btnConfirmarFinalizar').addEventListener('click', confirmarFinalizacao);
 
-// ---------------- Atalhos globais F2 / F9 / F12 ----------------
+// ---------------- Venda durante o balanço ----------------
+// A loja continua vendendo enquanto se conta. O caixa emite duas vias do cupom de um item já
+// contado; a 2ª via vem para o balanço e aqui se registra o que saiu: Final = Contado − Vendido.
+// A conta não usa hora, ordem de registro nem o estoque do Onepet. O modo começa sempre desligado.
+
+let modoVenda = false;
+let vendasSessao = []; // vendas que valem (não desfeitas) da sessão aberta, da mais antiga à mais nova
+let vendaPendente = null; // { ident, qtd, cupom } — esperando "Registrar mesmo assim"
+const $ = (id) => document.getElementById(id);
+const elQtdVenda = $('inputQtdVenda');
+const elCupom = $('inputCupom');
+const MAX_LINHAS_VENDAS = 60;
+const fmt = (n) => (Number(n) || 0).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
+
+async function carregarVendasDaSessao() {
+  vendasSessao = sessaoAtual ? vendasAtivas(await obterVendasSessao(sessaoAtual.id)) : [];
+  desenharVendas();
+  // "contado até agora" das linhas que aparecem na lista (uma consulta por produto)
+  const visiveis = vendasSessao.slice(-MAX_LINHAS_VENDAS);
+  const estados = new Map();
+  for (const v of visiveis) {
+    if (!estados.has(v.chave)) estados.set(v.chave, await situacaoDoItem(v.chave).catch(() => null));
+    const st = estados.get(v.chave);
+    if (st) v.contadoTexto = `contado até agora${st.fonte === 'local' ? ' neste computador' : ''}: ${fmt(st.contado)}`;
+  }
+  desenharVendas();
+}
+
+function nomeDaVenda(v) {
+  return ehDesconhecido(v.chave) ? `Desconhecido: ${codigoDoDesconhecido(v.chave)}` : (v.descricao || `SKU ${v.sku}`);
+}
+
+function desenharVendas() {
+  const total = vendasSessao.reduce((a, v) => a + v.qtd, 0);
+  $('totalVendas').textContent = fmt(total);
+  $('boxVendas').classList.toggle('hidden', !modoVenda && vendasSessao.length === 0);
+  $('resumoVendas').textContent = `${fmt(total)} unidade(s) em ${vendasSessao.length} registro(s). Cada uma já foi descontada da contagem.`;
+  $('listaVendasVazia').classList.toggle('hidden', vendasSessao.length > 0);
+  const lista = $('listaVendasCorpo');
+  lista.innerHTML = '';
+  vendasSessao.slice(-MAX_LINHAS_VENDAS).reverse().forEach((v) => {
+    const li = document.createElement('li');
+    li.className = 'item-lista-linha';
+    li.dataset.id = v.id;
+    const qtd = document.createElement('span');
+    qtd.className = 'item-lista-qtd';
+    qtd.textContent = `−${fmt(v.qtd)}`;
+    const desc = document.createElement('span');
+    desc.className = 'item-lista-desc venda-desc';
+    desc.textContent = `${nomeDaVenda(v)}${v.cupom ? ` · cupom ${v.cupom}` : ''}`;
+    desc.title = desc.textContent;
+    const sub = document.createElement('small');
+    sub.className = 'venda-contado';
+    sub.textContent = v.contadoTexto || '';
+    desc.appendChild(sub);
+    li.append(qtd, desc);
+    lista.appendChild(li);
+  });
+}
+
+function definirModoVenda(ligado, { silencioso = false } = {}) {
+  modoVenda = !!ligado;
+  document.body.classList.toggle('modo-venda', modoVenda);
+  $('faixaVenda').classList.toggle('hidden', !modoVenda);
+  $('blocoVenda').classList.toggle('hidden', !modoVenda);
+  $('cardVendas').classList.toggle('hidden', !modoVenda);
+  $('cardItensContados').classList.toggle('hidden', modoVenda);
+  $('painelAtual').classList.toggle('hidden', modoVenda);
+  $('btnQtdManual').classList.toggle('hidden', modoVenda);
+  $('btnModoVenda').classList.toggle('hidden', modoVenda);
+  $('rotuloDesfazer').textContent = modoVenda ? 'Desfazer venda (Backspace)' : 'Desfazer última (Backspace)';
+  elInputLeitura.placeholder = modoVenda ? 'Bipe ou digite o código ou SKU do cupom…' : 'Bipe o EAN…';
+  if (!modoVenda) cancelarVendaPendente({ silencioso: true });
+  desenharVendas();
+  if (!silencioso) {
+    if (modoVenda) { tocarVenda(); toast('MODO VENDA ligado: o que for bipado será DESCONTADO da contagem.', 'aviso'); }
+    else { tocarBip(true); toast('Voltou para a contagem normal.', ''); }
+    elInputLeitura.focus();
+  }
+}
+$('btnModoVenda').addEventListener('click', () => definirModoVenda(true));
+$('btnSairVenda').addEventListener('click', () => definirModoVenda(false));
+
+// Consolidado de todos os computadores, só onde existe (computador do gestor). Guardado por 10 s.
+let ehGestorPC = null;
+let consolidadoCache = { em: 0, dados: null };
+async function consolidadoParaAviso() {
+  if (ehGestorPC === null) ehGestorPC = !!(await getConfig('nuvemGestor', false));
+  if (!ehGestorPC) return null;
+  if (Date.now() - consolidadoCache.em < 10000) return consolidadoCache.dados;
+  const c = await carregarConsolidadoAutomatico().catch(() => null);
+  consolidadoCache = { em: Date.now(), dados: c ? aplicarVendas(c.sessoes) : null };
+  return consolidadoCache.dados;
+}
+
+// Quanto já foi contado e vendido deste item. fonte 'consolidado' = todos os computadores.
+async function situacaoDoItem(chave) {
+  const todos = ehDesconhecido(chave) ? null : await consolidadoParaAviso();
+  if (todos) return { contado: todos.contado.get(chave) || 0, vendido: todos.vendido.get(chave) || 0, fonte: 'consolidado' };
+  const registros = await vendasDaChave(chave);
+  return { contado: await contadoLocal(chave), vendido: registros.reduce((a, r) => a + r.qtd, 0), fonte: 'local' };
+}
+
+async function avisosDaVenda(ident, qtd, cupom) {
+  const avisos = [];
+  if (ident.desconhecido) avisos.push(`O código ${ident.ean} não está na lista de produtos. A venda fica registrada como "desconhecido" e aparece no consolidado.`);
+  if (ident.codigoRepetido) avisos.push('Este código de barras está repetido no cadastro: confira se é o produto certo.');
+  const st = await situacaoDoItem(ident.chave);
+  const onde = st.fonte === 'local' ? ' neste computador' : '';
+  if (!ident.desconhecido) {
+    if (!(st.contado > 0)) avisos.push(`Ainda não há contagem deste item${onde}. A venda fica registrada e será descontada quando houver.`);
+    else if (st.vendido + qtd > st.contado) avisos.push(`A quantidade vendida (${fmt(st.vendido + qtd)} no total) é maior que a contada${onde} (${fmt(st.contado)}). O Final fica em 0 e o item vai para a lista de conferência.`);
+  }
+  if (cupom) {
+    const mesmos = vendasAtivas(await vendasDaChave(ident.chave)).filter((r) => r.cupom === cupom);
+    if (mesmos.length) avisos.push(`Este cupom já foi lançado para este produto (${fmt(mesmos.reduce((a, r) => a + r.qtd, 0))} un.). Registrar de novo?`);
+  }
+  return avisos;
+}
+
+function cancelarVendaPendente({ silencioso = false } = {}) {
+  if (!vendaPendente) return;
+  vendaPendente = null;
+  $('avisoVenda').classList.add('hidden');
+  if (!silencioso) { toast('Venda NÃO registrada.', ''); elInputLeitura.focus(); }
+}
+
+async function gravarVenda({ ident, qtd, cupom }) {
+  const registro = await registrarVenda(sessaoAtual.id, ident, { qtd, cupom, ...metaAtual() });
+  vendasSessao.push(registro);
+  tocarVenda();
+  $('vendaStatus').textContent = 'Venda registrada';
+  $('painelVenda').classList.add('lido-ok');
+  $('vendaDescricao').textContent = ident.desconhecido ? 'Código que não está na lista' : (ident.descricao || '(sem descrição)');
+  $('vendaSku').textContent = ident.desconhecido ? `Desconhecido: ${ident.ean}` : `SKU: ${ident.sku}${cupom ? ` · cupom ${cupom}` : ''}`;
+  $('vendaQtd').textContent = `−${fmt(qtd)}`;
+  $('vendaContado').textContent = '';
+  elQtdVenda.value = '1';
+  desenharVendas();
+  if (ident.viaVariacao) toast('Produto achado pela variação do zero à esquerda do código.', 'aviso');
+  // "contado até agora" depois: não atrasa o próximo bip
+  situacaoDoItem(ident.chave).then((st) => {
+    const texto = `contado até agora${st.fonte === 'local' ? ' neste computador' : ''}: ${fmt(st.contado)}`;
+    registro.contadoTexto = texto;
+    if (vendasSessao[vendasSessao.length - 1] === registro) $('vendaContado').textContent = texto;
+    const li = $('listaVendasCorpo').querySelector(`[data-id="${registro.id}"] .venda-contado`);
+    if (li) li.textContent = texto;
+  }).catch(() => {});
+}
+
+async function processarVenda(valor) {
+  const codigo = valor.trim();
+  if (!codigo) {
+    if (vendaPendente) { const p = vendaPendente; cancelarVendaPendente({ silencioso: true }); await gravarVenda(p); }
+    return;
+  }
+  if (vendaPendente) { tocarAlerta(); toast('Primeiro confirme (Enter) ou cancele (Esc) o aviso acima.', 'aviso'); return; }
+  try {
+    const qtd = lerQuantidadeVenda(elQtdVenda.value);
+    if (qtd === null) { tocarBip(false); toast('Quantidade inválida: digite um número maior que zero.', 'erro'); elQtdVenda.focus(); elQtdVenda.select(); return; }
+    const cupom = limparCupom(elCupom.value);
+    const ident = await identificarVenda(codigo);
+    const avisos = await avisosDaVenda(ident, qtd, cupom);
+    if (avisos.length) {
+      vendaPendente = { ident, qtd, cupom };
+      $('avisoVendaTexto').innerHTML = `<b>${nomeDaVenda({ chave: ident.chave, sku: ident.sku, descricao: ident.descricao }).replace(/[<>&]/g, '')} (−${fmt(qtd)})</b><br>${avisos.map((a) => a.replace(/[<>&]/g, '')).join('<br>')}`;
+      $('avisoVenda').classList.remove('hidden');
+      tocarAlerta();
+      return;
+    }
+    await gravarVenda({ ident, qtd, cupom });
+  } catch (e) {
+    tocarBip(false);
+    toast('Erro ao registrar a venda: ' + e.message, 'erro');
+  }
+}
+
+async function executarDesfazerVenda() {
+  if (vendaPendente) { cancelarVendaPendente(); return; }
+  try {
+    const desfeita = await desfazerUltimaVenda(sessaoAtual.id, metaAtual());
+    if (!desfeita) { toast('Nenhuma venda para desfazer.', 'aviso'); return; }
+    vendasSessao = vendasSessao.filter((v) => v.id !== desfeita.id);
+    desenharVendas();
+    $('vendaStatus').textContent = 'Venda desfeita';
+    $('vendaDescricao').textContent = nomeDaVenda(desfeita);
+    $('vendaQtd').textContent = `+${fmt(desfeita.qtd)}`;
+    $('vendaContado').textContent = 'a quantidade voltou para a contagem';
+    toast('Última venda desfeita.', '');
+  } catch (e) {
+    toast('Erro ao desfazer a venda: ' + e.message, 'erro');
+  }
+}
+
+$('btnVendaMesmoAssim').addEventListener('click', async () => {
+  const p = vendaPendente;
+  if (!p) return;
+  cancelarVendaPendente({ silencioso: true });
+  await gravarVenda(p);
+  elInputLeitura.focus();
+});
+$('btnVendaCancelar').addEventListener('click', () => cancelarVendaPendente());
+[elCupom, elQtdVenda].forEach((campo) => campo.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Enter') { ev.preventDefault(); elInputLeitura.focus(); }
+}));
+
+// ---------------- Atalhos globais F2 / F8 / F9 / F12 ----------------
 
 document.addEventListener('keydown', (ev) => {
   if (views.contagem.classList.contains('hidden')) return;
   if (ev.key === 'F2') { ev.preventDefault(); abrirModalQtdManual(); }
+  else if (ev.key === 'F8') { ev.preventDefault(); definirModoVenda(!modoVenda); }
   else if (ev.key === 'F9') { ev.preventDefault(); marcarPausa(); }
   else if (ev.key === 'F12') { ev.preventDefault(); irParaChecagem(); }
+  else if (ev.key === 'Escape' && vendaPendente) { ev.preventDefault(); cancelarVendaPendente(); }
 });
 
 // ---------------- Inicialização ----------------

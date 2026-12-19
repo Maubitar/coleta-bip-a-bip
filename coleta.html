@@ -49,14 +49,43 @@
     <div>Setor: <b id="hdrSetor"></b> · Operador: <b id="hdrOperador"></b></div>
     <div id="hdrMaquina"></div>
   </div>
+  <div id="faixaVenda" class="faixa-venda hidden" role="status" aria-live="polite">
+    <i class="ic ic-alerta" aria-hidden="true"></i><span><b>MODO VENDA:</b> o que você bipar será <b>DESCONTADO</b> da contagem</span>
+    <button type="button" id="btnSairVenda" class="primary">Voltar para a contagem (F8)</button>
+  </div>
   <div id="bannerPausa" class="banner pausa hidden"><i class="ic ic-pausa" aria-hidden="true"></i>Pausa marcada — a contagem continua normalmente</div>
   <div id="avisoBaseContagem"></div>
+  <div id="avisoRegrasVendas" class="aviso-base atencao hidden">As vendas deste computador ainda NÃO estão chegando ao gestor.<small>As regras do Firestore na nuvem são as antigas. A contagem segue normal e as vendas ficam guardadas aqui (e no .zip). Avise o gestor para publicar as regras novas (GUIA_FIREBASE.md, passo 6).</small></div>
   <div id="avisoBalancoAntigo" class="aviso-base erro hidden">Esta contagem NÃO está entrando no balanço atual (é de antes dele).<small>Finalize esta sessão e inicie uma nova.</small></div>
 
   <div class="layout-contagem">
     <div class="coluna-principal">
+      <button type="button" id="btnModoVenda" class="ghost venda-toggle"><i class="ic ic-barras" aria-hidden="true"></i>Venda durante o balanço (F8)</button>
       <div class="field">
         <input type="text" id="inputLeitura" class="leitura-input" inputmode="numeric" autocomplete="off" placeholder="Bipe o EAN…" autofocus>
+      </div>
+
+      <div id="blocoVenda" class="hidden">
+        <div class="row venda-campos">
+          <div class="field"><label for="inputCupom">Nº do cupom (opcional)</label><input type="text" id="inputCupom" data-livre autocomplete="off" maxlength="30" placeholder="Nº do cupom fiscal"></div>
+          <div class="field"><label for="inputQtdVenda">Quantidade vendida (F2)</label><input type="text" id="inputQtdVenda" data-livre autocomplete="off" inputmode="decimal" value="1"></div>
+        </div>
+        <div id="avisoVenda" class="aviso-base atencao hidden" role="alert">
+          <span id="avisoVendaTexto"></span>
+          <small>É só um aviso: você pode registrar mesmo assim.</small>
+          <div class="row" style="margin-top:0.7em">
+            <button type="button" id="btnVendaCancelar" class="ghost">Cancelar (Esc)</button>
+            <button type="button" id="btnVendaMesmoAssim" class="primary">Registrar mesmo assim (Enter)</button>
+          </div>
+        </div>
+        <div class="card painel-atual painel-venda" id="painelVenda">
+          <div class="status-leitura" id="vendaStatus">Aguardando a primeira venda…</div>
+          <div class="descricao" id="vendaDescricao">—</div>
+          <div class="sku-linha" id="vendaSku"></div>
+          <div class="qtd-item" id="vendaQtd">0</div>
+          <div class="qtd-label">unidades descontadas nesta venda</div>
+          <div class="sku-linha" id="vendaContado"></div>
+        </div>
       </div>
 
       <div class="card painel-atual" id="painelAtual">
@@ -81,10 +110,11 @@
       <div class="contadores">
         <div class="box"><div class="num" id="totalBips">0</div><div class="lbl">Total de bips</div></div>
         <div class="box"><div class="num" id="totalUnicos">0</div><div class="lbl">Itens únicos</div></div>
+        <div class="box hidden" id="boxVendas"><div class="num" id="totalVendas">0</div><div class="lbl">Vendidas (descontadas)</div></div>
       </div>
 
       <div class="row">
-        <button id="btnDesfazer" class="ghost"><i class="ic ic-apagar" aria-hidden="true"></i>Desfazer última (Backspace)</button>
+        <button id="btnDesfazer" class="ghost"><i class="ic ic-apagar" aria-hidden="true"></i><span id="rotuloDesfazer">Desfazer última (Backspace)</span></button>
         <button id="btnQtdManual" class="ghost">Qtd. manual (F2)</button>
         <button id="btnPausa" class="ghost">Pausa (F9)</button>
       </div>
@@ -94,13 +124,20 @@
         <span><kbd>Enter</kbd> processa</span>
         <span><kbd>Backspace</kbd> desfaz</span>
         <span><kbd>F2</kbd> qtd. manual</span>
+        <span><kbd>F8</kbd> modo venda</span>
         <span><kbd>F9</kbd> pausa</span>
         <span><kbd>F12</kbd> finalizar</span>
       </div>
     </div>
 
     <div class="coluna-lista">
-      <div class="card">
+      <div class="card hidden" id="cardVendas">
+        <h3>Vendas registradas nesta sessão</h3>
+        <p class="nota" id="resumoVendas"></p>
+        <p id="listaVendasVazia" class="vazio-msg">Nenhuma venda registrada ainda.</p>
+        <ul class="lista-itens-scroll" id="listaVendasCorpo"></ul>
+      </div>
+      <div class="card" id="cardItensContados">
         <h3>Itens contados nesta sessão</h3>
         <p id="listaItensVazia" class="vazio-msg"><i class="ic ic-barras" aria-hidden="true"></i>Nenhum item contado ainda. Bipe o primeiro produto.</p>
         <ul class="lista-itens-scroll" id="listaItensCorpo"></ul>

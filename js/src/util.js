@@ -86,6 +86,26 @@ export function tocarAlerta() {
   }
 }
 
+// Som da venda durante o balanço: dois tons que descem (grave), diferente do bip da contagem.
+export function tocarVenda() {
+  try {
+    const ctx = tocarBip._ctx || (tocarBip._ctx = new (window.AudioContext || window.webkitAudioContext)());
+    [[392, 0], [262, 0.13]].forEach(([freq, atraso]) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.18, ctx.currentTime + atraso);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + atraso + 0.15);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(ctx.currentTime + atraso);
+      osc.stop(ctx.currentTime + atraso + 0.16);
+    });
+  } catch (e) {
+    /* áudio indisponível — ignora */
+  }
+}
+
 export function tocarBip(sucesso = true) {
   try {
     const ctx = tocarBip._ctx || (tocarBip._ctx = new (window.AudioContext || window.webkitAudioContext)());

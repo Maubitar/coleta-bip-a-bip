@@ -8,15 +8,18 @@
 //   sessoes   { id (pk), setor, operador, maquina, inicio, fim, status, modoQtdManualPadrao }  index: status, maquina
 //   log       { id (pk, auto), ts, sessaoId, chave, ean, delta, origem, revertsId, setor, operador, maquina }  index: sessaoId
 //   itens     { id (pk = sessaoId::chave), sessaoId, chave, sku, ean, descricao, custo, venda, qtd }  index: sessaoId
+//   vendas    { id (pk, auto), sessaoId, tipo 'venda'|'desfazer', ts, chave, ean, sku, descricao, qtd, cupom, revertsId, setor, operador, maquina }  index: sessaoId
+//             — vendas registradas durante o balanço (loja aberta): descontam do contado, nunca do estoque do Onepet.
 //   config    { key (pk), value }
 //
 // custo/venda: preços sigilosos. Nunca são exibidos na tela de contagem (operador) —
 // só aparecem na área do Gerente (consolidador.html), protegida por senha (ver js/auth.js).
 
 import { limparCodigo, variacoesDeCodigo } from './leitura.js';
+import { PREFIXO_DESCONHECIDO, limparCupom, vendasAtivas } from './vendas.js';
 
 const DB_NAME = 'bipabip_db';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 
 let _dbPromise = null;
 
@@ -49,6 +52,11 @@ export function abrirDB() {
       }
       if (!db.objectStoreNames.contains('config')) {
         db.createObjectStore('config', { keyPath: 'key' });
+      }
+      if (!db.objectStoreNames.contains('vendas')) {
+        const s = db.createObjectStore('vendas', { keyPath: 'id', autoIncrement: true });
+        s.createIndex('sessaoId', 'sessaoId', { unique: false });
+        s.createIndex('chave', 'chave', { unique: false });
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -328,6 +336,104 @@ export async function mudarConfig(chave, padrao, mudar) {
   });
 }
 
+// ---------- VENDAS DURANTE O BALANÇO ----------
+// A loja continua vendendo enquanto se conta. O cupom (2ª via) de um item já contado é registrado
+// aqui e DESCONTA da contagem: Final = Contado − Vendido. Não usa hora, ordem nem estoque do Onepet.
+// Os registros só se acumulam (venda e "desfazer"); quem vale é o que não foi desfeito.
+
+// Descobre o produto de um código de venda: primeiro como código de barras (igual à contagem,
+// com EAN alternativo, correção e zero à esquerda), depois como SKU digitado do cupom.
+async function identificarCodigoVenda(t, bruto) {
+  const codigo = limparCodigo(bruto);
+  const porEan = await resolverEan(t, bruto);
+  if (porEan) return { desconhecido: false, chave: porEan.sku, sku: porEan.sku, ean: codigo, descricao: porEan.descricao || '', codigoRepetido: !!porEan.codigoRepetido, viaVariacao: !!porEan.viaVariacao, pelo: 'codigo' };
+  const indice = t.objectStore('produtos').index('sku');
+  for (const candidato of [String(bruto).trim(), codigo]) {
+    if (!candidato) continue;
+    const achados = await reqProm(indice.getAll(IDBKeyRange.only(candidato)));
+    if (achados[0]) return { desconhecido: false, chave: achados[0].sku, sku: achados[0].sku, ean: '', descricao: achados[0].descricao || '', codigoRepetido: !!achados[0].codigoRepetido, viaVariacao: false, pelo: 'sku' };
+  }
+  return { desconhecido: true, chave: `${PREFIXO_DESCONHECIDO}${codigo}`, sku: null, ean: codigo, descricao: '', codigoRepetido: false, viaVariacao: false, pelo: 'nenhum' };
+}
+
+export async function identificarVenda(codigo) {
+  const db = await abrirDB();
+  return tx(db, ['produtos', 'correcoes'], 'readonly', (t) => identificarCodigoVenda(t, codigo));
+}
+
+export async function registrarVenda(sessaoId, ident, { qtd = 1, cupom = '', setor, operador, maquina } = {}) {
+  const db = await abrirDB();
+  const registro = {
+    sessaoId, tipo: 'venda', ts: Date.now(), chave: ident.chave, ean: ident.ean || null, sku: ident.sku, descricao: ident.descricao || '',
+    qtd: Number(qtd), cupom: limparCupom(cupom), revertsId: null, setor, operador, maquina,
+  };
+  const id = await tx(db, ['vendas'], 'readwrite', async (t) => reqProm(t.objectStore('vendas').add(registro)));
+  avisar();
+  return { ...registro, id };
+}
+
+export async function obterVendasSessao(sessaoId) {
+  const db = await abrirDB();
+  return tx(db, ['vendas'], 'readonly', async (t) => {
+    const todos = await reqProm(t.objectStore('vendas').index('sessaoId').getAll(IDBKeyRange.only(sessaoId)));
+    return todos.sort((a, b) => a.id - b.id);
+  });
+}
+
+export async function obterTodasVendasAtivas() {
+  const db = await abrirDB();
+  return tx(db, ['vendas'], 'readonly', async (t) => vendasAtivas(await reqProm(t.objectStore('vendas').getAll())));
+}
+
+// Todas as vendas (ativas e desfeitas) de um SKU neste computador, de qualquer sessão.
+export async function vendasDaChave(chave) {
+  const db = await abrirDB();
+  return tx(db, ['vendas'], 'readonly', async (t) => reqProm(t.objectStore('vendas').index('chave').getAll(IDBKeyRange.only(chave))));
+}
+
+// Desfaz a última venda que ainda vale nesta sessão. Volta o registro desfeito (ou null).
+export async function desfazerUltimaVenda(sessaoId, { setor, operador, maquina } = {}) {
+  const db = await abrirDB();
+  const desfeita = await tx(db, ['vendas'], 'readwrite', async (t) => {
+    const store = t.objectStore('vendas');
+    const todos = await reqProm(store.index('sessaoId').getAll(IDBKeyRange.only(sessaoId)));
+    const ativas = vendasAtivas(todos);
+    const ultima = ativas.sort((a, b) => a.id - b.id).pop();
+    if (!ultima) return null;
+    await reqProm(store.add({ sessaoId, tipo: 'desfazer', ts: Date.now(), chave: ultima.chave, ean: ultima.ean, sku: ultima.sku, descricao: ultima.descricao, qtd: -ultima.qtd, cupom: ultima.cupom, revertsId: ultima.id, setor, operador, maquina }));
+    return ultima;
+  });
+  if (desfeita) avisar();
+  return desfeita;
+}
+
+// Número do último registro de venda da sessão e quantos há — só consulta o índice.
+export async function medirVendas(sessaoId) {
+  const db = await abrirDB();
+  return tx(db, ['vendas'], 'readonly', async (t) => {
+    const idx = t.objectStore('vendas').index('sessaoId');
+    const faixa = IDBKeyRange.only(sessaoId);
+    const total = reqProm(idx.count(faixa));
+    const ultimo = await reqProm(idx.openKeyCursor(faixa, 'prev'));
+    return { versao: ultimo ? ultimo.primaryKey : 0, registros: await total };
+  });
+}
+
+// Quanto já foi contado de uma chave neste computador (somando as sessões dele).
+export async function contadoLocal(chave) {
+  const db = await abrirDB();
+  return tx(db, ['sessoes', 'itens'], 'readonly', async (t) => {
+    const sessoes = await reqProm(t.objectStore('sessoes').getAll());
+    let soma = 0;
+    for (const s of sessoes) {
+      if (s.balancoId === 'fora') continue;
+      const item = await reqProm(t.objectStore('itens').get(idItem(s.id, chave)));
+      if (item) soma += item.qtd;
+    }
+    return soma;
+  });
+}
+
 // ---------- LOG + LEITURAS ----------
 // Toda operação que altera quantidade grava uma entrada de log (delta) e
 // atualiza o consolidado 'itens' na MESMA transação — commit atômico por leitura.
@@ -500,7 +606,7 @@ async function anotarExclusao(t, sessoes) {
 
 export async function excluirSessao(sessaoId, { manterNoConsolidado = false } = {}) {
   const db = await abrirDB();
-  const apagados = await tx(db, ['sessoes', 'log', 'itens', 'config'], 'readwrite', async (t) => {
+  const apagados = await tx(db, ['sessoes', 'log', 'itens', 'vendas', 'config'], 'readwrite', async (t) => {
     if (!manterNoConsolidado) await anotarExclusao(t, [await reqProm(t.objectStore('sessoes').get(sessaoId))]);
     t.objectStore('sessoes').delete(sessaoId);
 
@@ -514,7 +620,11 @@ export async function excluirSessao(sessaoId, { manterNoConsolidado = false } = 
     const itensIds = await reqProm(itensIdx.getAllKeys(IDBKeyRange.only(sessaoId)));
     itensIds.forEach((id) => itensStore.delete(id));
 
-    return { logApagados: logIds.length, itensApagados: itensIds.length };
+    const vendasStore = t.objectStore('vendas');
+    const vendasIds = await reqProm(vendasStore.index('sessaoId').getAllKeys(IDBKeyRange.only(sessaoId)));
+    vendasIds.forEach((id) => vendasStore.delete(id));
+
+    return { logApagados: logIds.length, itensApagados: itensIds.length, vendasApagadas: vendasIds.length };
   });
   avisar();
   return apagados;
@@ -525,7 +635,7 @@ export async function excluirSessao(sessaoId, { manterNoConsolidado = false } = 
 // NUNCA apaga produtos, correcoes ou config — isso é intencional (ver Área do Gerente).
 export async function resetarDadosDispositivo({ manterNoConsolidado = false } = {}) {
   const db = await abrirDB();
-  const apagados = await tx(db, ['sessoes', 'log', 'itens', 'config'], 'readwrite', async (t) => {
+  const apagados = await tx(db, ['sessoes', 'log', 'itens', 'vendas', 'config'], 'readwrite', async (t) => {
     if (!manterNoConsolidado) await anotarExclusao(t, await reqProm(t.objectStore('sessoes').getAll()));
     t.objectStore('config').delete('consolidacaoAtual');
     const totalSessoes = await reqProm(t.objectStore('sessoes').count());
@@ -533,6 +643,7 @@ export async function resetarDadosDispositivo({ manterNoConsolidado = false } = 
     await reqProm(t.objectStore('sessoes').clear());
     await reqProm(t.objectStore('log').clear());
     await reqProm(t.objectStore('itens').clear());
+    await reqProm(t.objectStore('vendas').clear());
     return { sessoesApagadas: totalSessoes, leiturasApagadas: totalLog };
   });
   avisar();
@@ -541,7 +652,7 @@ export async function resetarDadosDispositivo({ manterNoConsolidado = false } = 
 
 export async function exportarBancoCompleto() {
   const db = await abrirDB();
-  const nomes = ['produtos', 'correcoes', 'sessoes', 'log', 'itens', 'config'];
+  const nomes = ['produtos', 'correcoes', 'sessoes', 'log', 'itens', 'vendas', 'config'];
   return tx(db, nomes, 'readonly', async (t) => {
     const saida = {};
     for (const nome of nomes) {

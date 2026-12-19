@@ -59,6 +59,7 @@
         <div class="card kpi"><div class="rotulo">SKUs diferentes</div><div class="valor-principal" id="kSkus">0</div></div>
         <div class="card kpi"><div class="rotulo">Computadores com contato</div><div class="valor-principal" id="kOnline">0</div></div>
       </div>
+      <div id="blocoVendasPainel" style="margin-top:0.8em"></div>
       <a href="dashboard.html" class="btn primary"><i class="ic ic-dinheiro" aria-hidden="true"></i>Ver valores no Dashboard</a>
     </div>
 
@@ -76,7 +77,7 @@
       <h2>Consolidado por produto</h2>
       <p class="nota">Soma automática de todos os setores e computadores. A última coluna mostra de onde veio cada quantidade.</p>
       <div class="field"><input type="text" id="buscaConsolidado" placeholder="Procurar por SKU ou nome" autocomplete="off"></div>
-      <div class="tabela-scroll"><table class="c3"><thead><tr><th>SKU</th><th>Produto</th><th>Total</th><th>De onde veio</th></tr></thead><tbody id="tConsolidado"></tbody></table></div>
+      <div class="tabela-scroll"><table class="c3"><thead><tr><th>SKU</th><th>Produto</th><th>Contado</th><th>Vendido</th><th>Final</th><th>De onde veio (contado)</th></tr></thead><tbody id="tConsolidado"></tbody></table></div>
       <p class="nota" id="notaConsolidado"></p>
     </div>
 

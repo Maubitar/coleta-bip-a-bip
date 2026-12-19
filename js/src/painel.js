@@ -5,7 +5,8 @@ import qrcode from 'qrcode-generator';
 import { montarGateSenha } from './authGate.js';
 import { obterTodosProdutos, getConfig } from './db.js';
 import { carregarConsolidadoAutomatico } from './fontes.js';
-import { mapaBase, avisosContagem, formatarQtd, textoSetores } from './analise.js';
+import { mapaBase, avisosContagem, formatarQtd, textoSetores, resumirVendas } from './analise.js';
+import { mostrarBlocoVendas } from './listaVendas.js';
 import { chaveTexto } from './leitura.js';
 import { formatarDataHora, escapar as esc } from './util.js';
 import { toast, confirmar } from './ui.js';
@@ -71,16 +72,23 @@ async function atualizar() {
 
   const agora = Date.now();
   const sessoes = dados.sessoes;
+  // Contado − Vendido = Final (venda durante o balanço), por SKU, somando todos os computadores
+  const { descontado, vendas } = resumirVendas(sessoes, produtos, sessoes.flatMap((s) => s.desconhecidos || []));
   const porSku = new Map();
-  sessoes.forEach((s) => s.itens.forEach((i) => {
-    const linha = porSku.get(i.sku) || { sku: i.sku, total: 0, origem: new Map() };
+  descontado.sessoes.forEach((s) => s.itens.forEach((i) => {
+    const linha = porSku.get(i.sku) || { sku: i.sku, total: 0, contado: 0, vendido: descontado.vendido.get(i.sku) || 0, origem: new Map() };
     linha.total += i.qtd;
+    linha.contado += i.bruto;
     const origem = `${s.setor} [${s.dispositivo}]`;
-    linha.origem.set(origem, (linha.origem.get(origem) || 0) + i.qtd);
+    linha.origem.set(origem, (linha.origem.get(origem) || 0) + i.bruto);
     porSku.set(i.sku, linha);
   }));
+  descontado.vendido.forEach((v, chave) => {
+    if (!chave.startsWith('DESCONHECIDO:') && !porSku.has(chave)) porSku.set(chave, { sku: chave, total: 0, contado: 0, vendido: v, origem: new Map() });
+  });
+  mostrarBlocoVendas([$('blocoVendasPainel')], { vendas });
   $('kUnidades').textContent = formatarQtd(sessoes.reduce((a, s) => a + unidades(s), 0));
-  $('kSkus').textContent = formatarQtd([...porSku.values()].filter((l) => l.total !== 0).length);
+  $('kSkus').textContent = formatarQtd([...porSku.values()].filter((l) => l.contado !== 0).length);
 
   // computadores
   const comContato = dados.dispositivos.filter((d) => agora - d.vistoEm < SEM_CONTATO_MS);
@@ -112,7 +120,7 @@ async function atualizar() {
     .map((l) => ({ ...l, nome: (base.get(l.sku) || {}).descricao || '' }))
     .filter((l) => !termo || chaveTexto(l.sku).includes(termo) || chaveTexto(l.nome).includes(termo))
     .sort((a, b) => a.sku.localeCompare(b.sku, 'pt-BR', { numeric: true }));
-  $('tConsolidado').innerHTML = linhas.slice(0, MAX_LINHAS).map((l) => `<tr><td>${esc(l.sku)}</td><td>${esc(l.nome)}</td><td><b>${formatarQtd(l.total)}</b></td><td>${esc(textoSetores(l.origem))}</td></tr>`).join('') || '<tr><td colspan="4">Nada contado ainda.</td></tr>';
+  $('tConsolidado').innerHTML = linhas.slice(0, MAX_LINHAS).map((l) => `<tr><td>${esc(l.sku)}</td><td>${esc(l.nome)}</td><td>${formatarQtd(l.contado)}</td><td>${l.vendido ? formatarQtd(l.vendido) : '—'}</td><td><b>${formatarQtd(l.total)}</b></td><td>${esc(textoSetores(l.origem))}</td></tr>`).join('') || '<tr><td colspan="6">Nada contado ainda.</td></tr>';
   $('notaConsolidado').textContent = linhas.length > MAX_LINHAS ? `Mostrando ${MAX_LINHAS} de ${linhas.length}. Use a busca; a lista completa sai no Dashboard.` : '';
 
   avisos.push(...avisosContagem(sessoes, produtos));
