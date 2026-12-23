@@ -989,10 +989,14 @@ function marcarLinhaNaTela(chave) {
   if (e) e.linha.classList.add('marcado');
 }
 
-async function marcarItem(chave) {
+async function marcarItem(chaveTocada) {
   if (modoVenda || !sessaoAtual) return; // no modo venda, tocar na linha não faz nada
-  const item = (await obterItensSessao(sessaoAtual.id)).find((i) => i.chave === chave && i.qtd > 0);
+  // A linha devolve a chave em texto; em base antiga ela está gravada como número. Compara como
+  // texto e segue com a chave original, para o ajuste cair no mesmo item sem mudar o que está gravado.
+  const item = (await obterItensSessao(sessaoAtual.id)).find((i) => String(i.chave) === String(chaveTocada) && i.qtd > 0);
   if (!item) { toast('Esse item não está mais na contagem.', 'aviso'); return; }
+  if (item.chave === null || item.chave === undefined) { toast('Este item está sem SKU: não dá para ajustar nem excluir pela lista.', 'aviso'); return; }
+  const chave = item.chave;
   chaveMarcada = chave;
   marcarLinhaNaTela(chave);
   $('painelMarcado').classList.remove('hidden');

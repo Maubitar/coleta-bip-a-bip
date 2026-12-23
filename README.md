@@ -13,6 +13,10 @@ Endereço: https://maubitar.github.io/coleta-bip-a-bip/
 
 Se a nuvem estiver fora do ar, o app continua funcionando pelo plano B.
 
+## Correção 3.3.2
+
+- **Tocar num item da lista** respondia "Esse item não está mais na contagem" quando o SKU estava gravado como número (base antiga). Corrigido: abre o quadro para ajustar ou excluir. Item sem SKU mostra o motivo. Para voltar: etiqueta `v3.3.1-estavel`.
+
 ## Correção 3.3.1
 
 - **"Finalizar sessão" (botão e F12) não fazia nada** em computador com base antiga, em que algum item da contagem tinha o SKU gravado como número ou vazio. Corrigido. Os itens sem SKU aparecem no resumo como "(sem SKU)".

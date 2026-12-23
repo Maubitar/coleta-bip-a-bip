@@ -225,8 +225,8 @@
   }
 
   // js/src/versao.js
-  var VERSAO = "3.3.1";
-  var BUILD = "2327215";
+  var VERSAO = "3.3.2";
+  var BUILD = "806dadf";
 
   // js/src/marca.js
   function colocar(seletor, arquivo) {
