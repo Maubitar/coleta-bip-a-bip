@@ -10,13 +10,16 @@ import { uuid, agoraISO, formatarDataHora, nomeDispositivoPadrao, tocarBip, toca
 import { codigoDoLink, ligarPeloLink } from './parearLink.js';
 import { limparCupom, lerQuantidadeVenda, vendasAtivas, aplicarVendas, ehDesconhecido, codigoDoDesconhecido } from './vendas.js';
 import { carregarConsolidadoAutomatico } from './fontes.js';
-import { toast, abrirModal, confirmar } from './ui.js';
+import { toast, abrirModal } from './ui.js';
 import { exportarArquivosSessao } from './exportarSessao.js';
 import { renderizarStatusBase } from './statusBase.js';
 import { ajustarItem } from './ajustes.js';
 import { criarResolvedor } from './reconhecer.js';
 import { corrigirCodigoGerente } from './corrigirGerente.js';
 import { chaveTexto } from './leitura.js';
+import { marcarSessaoFinalizada, finalizarPelaLista, perguntar } from './finalizarSessao.js';
+import { aoAcionar } from './toque.js';
+import { vigiarTeclas } from './teclas.js';
 
 const JANELA_REPETICAO_MS = 10000;
 const LIMITE_REPETICAO = 15;
@@ -36,6 +39,7 @@ const views = {
 };
 function mostrarView(nome) {
   Object.entries(views).forEach(([k, el]) => el.classList.toggle('hidden', k !== nome));
+  if (nome === 'finalizacao' || nome === 'concluido') window.scrollTo(0, 0);
   if (nome !== 'contagem' && modoVenda) definirModoVenda(false, { silencioso: true });
 }
 
@@ -208,6 +212,7 @@ async function popularSessoesAbertas() {
         <div style="color:var(--text-dim);font-size:1rem">Início: ${formatarDataHora(s.inicio)}</div>
       </div>
       <button data-continuar="${s.id}" class="primary" style="flex:0 0 auto">Continuar</button>
+      <button data-finalizar="${s.id}" class="danger" style="flex:0 0 auto">Finalizar</button>
     </div>
   `).join('');
   div.querySelectorAll('[data-continuar]').forEach((btn) => {
@@ -530,10 +535,13 @@ elInputLeitura.addEventListener('keydown', async (ev) => {
     else await executarDesfazer();
   }
 });
+// O foco volta para a leitura SEM rolar a tela. Se rolasse, o botão que está sendo clicado saía de
+// debaixo do mouse antes de soltar e o clique se perdia (era o "Finalizar" que não fazia nada).
+function focarLeituraSemRolar() { elInputLeitura.focus({ preventScroll: true }); }
 elInputLeitura.addEventListener('blur', () => {
   if (!views.contagem.classList.contains('hidden')) {
     // nos campos do modo venda (cupom, quantidade) o operador digita à vontade
-    setTimeout(() => { if (!document.querySelector('.modal-overlay') && !(document.activeElement && document.activeElement.hasAttribute('data-livre'))) elInputLeitura.focus(); }, 50);
+    setTimeout(() => { if (!document.querySelector('.modal-overlay') && !(document.activeElement && document.activeElement.hasAttribute('data-livre'))) focarLeituraSemRolar(); }, 50);
   }
 });
 
@@ -640,18 +648,57 @@ document.getElementById('btnPausa').addEventListener('click', marcarPausa);
 const emTexto = (v) => String(v ?? '');
 const itensEmTexto = (itens) => itens.map((i) => ({ ...i, sku: emTexto(i.sku), ean: emTexto(i.ean), descricao: emTexto(i.descricao) }));
 
-// Botão "Finalizar" e F12. Se a tela de resumo der erro, avisa e deixa finalizar mesmo assim.
+// Botão "Finalizar" e F12. Nunca fica mudo: se o resumo der erro, ou não aparecer em 3 segundos,
+// avisa e deixa finalizar mesmo assim.
 async function irParaChecagem() {
+  if (finalizandoSemResumo) return; // já está finalizando: não começa outra vez
+  console.log('finalizar: início');
+  armarVigiaDoResumo();
   try {
     await montarChecagem();
+    desarmarVigiaDoResumo();
   } catch (erro) {
+    desarmarVigiaDoResumo();
     await avisarErroFinalizacao(erro);
   }
+}
+
+const PRAZO_RESUMO_MS = 3000;
+let vigiaResumo = null;
+let fecharAvisoDemora = null;
+
+function armarVigiaDoResumo() {
+  if (vigiaResumo || fecharAvisoDemora || avisoFinalizacaoAberto) return;
+  vigiaResumo = setTimeout(avisarDemora, PRAZO_RESUMO_MS);
+}
+
+function desarmarVigiaDoResumo() {
+  clearTimeout(vigiaResumo);
+  vigiaResumo = null;
+  if (fecharAvisoDemora) fecharAvisoDemora('pronto');
+}
+
+async function avisarDemora() {
+  vigiaResumo = null;
+  if (views.contagem.classList.contains('hidden')) return;
+  console.warn('finalizar: a tela de resumo está demorando');
+  const escolha = await perguntar(`
+    <div class="aviso-base atencao aviso-grande" role="alert">A tela de resumo está demorando.</div>
+    <p class="detalhe-tecnico">A contagem está salva neste computador.</p>
+    <div class="row">
+      <button data-acao="esperar" class="ghost">Esperar</button>
+      <button data-acao="finalizar" class="danger">Finalizar mesmo assim</button>
+    </div>
+  `, (fechar) => { fecharAvisoDemora = fechar; });
+  fecharAvisoDemora = null;
+  if (escolha === 'finalizar') await finalizarSemResumo();
+  else if (escolha !== 'pronto') armarVigiaDoResumo(); // continua demorando: avisa de novo
 }
 
 async function montarChecagem() {
   if (sugestaoPendente) esconderSugestao();
   const itens = itensEmTexto((await obterItensSessao(sessaoAtual.id)).filter((i) => i.qtd !== 0));
+  console.log(`finalizar: itens lidos (${itens.length})`);
   const skus = itens.filter((i) => !ehDesconhecido(i.chave)).sort((a, b) => String(a.sku ?? '').localeCompare(String(b.sku ?? '')));
   const todosDesconhecidos = itens.filter((i) => ehDesconhecido(i.chave));
   const desconhecidos = todosDesconhecidos.filter((i) => !produtoReconhecido(i.chave)); // só os que continuam sem produto
@@ -666,6 +713,8 @@ async function montarChecagem() {
     return `<tr><td>${escapar(i.ean || codigoDoDesconhecido(i.chave))}${r ? `<br><small style="color:var(--ok)">já reconhecido: ${escapar(r.descricao || r.sku)} (${escapar(r.sku)})</small>` : ''}</td><td>${escapar(i.qtd)}</td></tr>`;
   }).join('') || '<tr><td colspan="2" style="color:var(--text-dim)">Nenhum desconhecido.</td></tr>';
 
+  console.log('finalizar: resumo montado');
+  if (sessaoAtual.status === 'finalizada') return; // já finalizou por "Finalizar mesmo assim"
   mostrarView('finalizacao');
 }
 
@@ -674,25 +723,24 @@ async function avisarErroFinalizacao(erro) {
   console.error('finalizar:', erro);
   if (avisoFinalizacaoAberto) return;
   avisoFinalizacaoAberto = true;
-  const escolha = await abrirModal(`
+  const escolha = await perguntar(`
     <div class="aviso-base erro aviso-grande" role="alert">Deu um erro ao finalizar. A contagem está salva neste computador.</div>
     <p class="detalhe-tecnico">Detalhe técnico: ${escapar((erro && erro.message) || erro)}</p>
     <div class="row">
       <button data-acao="voltar" class="ghost">Voltar</button>
       <button data-acao="finalizar" class="danger">Finalizar mesmo assim</button>
     </div>
-  `, {
-    onAbrir(overlay, fechar) {
-      overlay.querySelector('[data-acao="voltar"]').addEventListener('click', () => fechar(null));
-      overlay.querySelector('[data-acao="finalizar"]').addEventListener('click', () => fechar('finalizar'));
-    },
-  });
+  `);
   avisoFinalizacaoAberto = false;
   if (escolha === 'finalizar') await finalizarSemResumo();
   else if (!views.contagem.classList.contains('hidden')) elInputLeitura.focus();
 }
 
+let finalizandoSemResumo = false;
 async function finalizarSemResumo() {
+  if (finalizandoSemResumo) return;
+  finalizandoSemResumo = true;
+  toast('Finalizando a contagem…', '');
   try {
     await marcarFinalizada();
     await concluir();
@@ -705,17 +753,19 @@ async function finalizarSemResumo() {
     mostrarView('concluido');
     document.getElementById('concluidoTitulo').textContent = 'Sessão finalizada';
     document.getElementById('concluidoTexto').textContent = 'A contagem está salva neste computador. Se o gestor não a receber, avise-o.';
+  } finally {
+    finalizandoSemResumo = false;
   }
 }
 
 async function marcarFinalizada() {
   if (sessaoAtual.status === 'finalizada') return;
-  const fim = agoraISO();
-  await atualizarSessao(sessaoAtual.id, { status: 'finalizada', fim });
-  sessaoAtual.fim = fim;
+  sessaoAtual.fim = await marcarSessaoFinalizada(sessaoAtual.id);
   sessaoAtual.status = 'finalizada';
 }
-document.getElementById('btnFinalizar').addEventListener('click', irParaChecagem);
+aoAcionar('#btnFinalizar', () => irParaChecagem());
+aoAcionar('[data-finalizar]', async (el) => { if (await finalizarPelaLista(el.getAttribute('data-finalizar'))) await popularSessoesAbertas(); });
+vigiarTeclas();
 document.getElementById('btnVoltarContagem').addEventListener('click', () => {
   mostrarView('contagem');
   elInputLeitura.focus();
@@ -723,8 +773,14 @@ document.getElementById('btnVoltarContagem').addEventListener('click', () => {
 
 async function confirmarFinalizacao() {
   try {
-    const ok = await confirmar('Finalizar sessão? Depois disso ela vira somente leitura.');
-    if (!ok) return;
+    const resposta = await perguntar(`
+      <h3>Finalizar sessão? Depois disso ela vira somente leitura.</h3>
+      <div class="row">
+        <button data-acao="nao" class="ghost">Cancelar</button>
+        <button data-acao="sim" class="primary">Confirmar</button>
+      </div>
+    `);
+    if (resposta !== 'sim') return;
     await marcarFinalizada();
     await concluir();
   } catch (erro) {
@@ -758,7 +814,7 @@ async function concluir() {
     : 'Sem internet agora. A contagem está salva e será enviada sozinha quando a conexão voltar (deixe o app aberto). Se não houver internet hoje, baixe o .zip e entregue ao gestor.';
 }
 document.getElementById('btnBaixarZip').addEventListener('click', () => exportarArquivosSessao(sessaoAtual));
-document.getElementById('btnConfirmarFinalizar').addEventListener('click', confirmarFinalizacao);
+aoAcionar('#btnConfirmarFinalizar', () => confirmarFinalizacao());
 
 // ---------------- Venda durante o balanço ----------------
 // A loja continua vendendo enquanto se conta. O caixa emite duas vias do cupom de um item já
@@ -1088,17 +1144,20 @@ elResultadosProcura.addEventListener('click', async (ev) => {
 elProcura.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape') { elProcura.value = ''; procurarNaLista(); elInputLeitura.focus(); }
 });
-elProcura.addEventListener('blur', () => setTimeout(() => { if (document.activeElement === document.body && !document.querySelector('.modal-overlay') && !views.contagem.classList.contains('hidden')) elInputLeitura.focus(); }, 250));
+elProcura.addEventListener('blur', () => setTimeout(() => { if (document.activeElement === document.body && !document.querySelector('.modal-overlay') && !views.contagem.classList.contains('hidden')) focarLeituraSemRolar(); }, 250));
 
 // ---------------- Atalhos globais F2 / F8 / F9 / F12 ----------------
 
-document.addEventListener('keydown', (ev) => {
+window.addEventListener('keydown', (ev) => {
   if (views.contagem.classList.contains('hidden')) return;
   if (ev.key === 'F2') { ev.preventDefault(); abrirModalQtdManual(); }
   else if (ev.key === 'F8') { ev.preventDefault(); definirModoVenda(!modoVenda); }
   else if (ev.key === 'F9') { ev.preventDefault(); marcarPausa(); }
   else if (ev.key === 'F12') { ev.preventDefault(); irParaChecagem(); }
-  else if (ev.key === 'Escape' && vendaPendente) { ev.preventDefault(); cancelarVendaPendente(); }
+}, true);
+document.addEventListener('keydown', (ev) => {
+  if (views.contagem.classList.contains('hidden')) return;
+  if (ev.key === 'Escape' && vendaPendente) { ev.preventDefault(); cancelarVendaPendente(); }
   else if (ev.key === 'Escape' && chaveMarcada && !document.querySelector('.modal-overlay')) { ev.preventDefault(); fecharMarcado(); }
 });
 

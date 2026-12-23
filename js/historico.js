@@ -1,7 +1,7 @@
 // Gerado automaticamente a partir de js/src/historico.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "806dadf";
+  var BUILD = "651f18f";
 
   // js/src/marca.js
   function colocar(seletor, arquivo) {
@@ -113,13 +113,70 @@
     return registros.filter((r) => r.tipo === "venda" && !desfeitos.has(r.id));
   }
 
+  // js/src/avisoBanco.js
+  var PRAZO_MS = 8e3;
+  var AVISO_DEMORA = "O banco de dados deste computador está demorando. Feche as outras abas do app e toque em Tentar de novo.";
+  var AVISO_PRESO = "Outra aba ou janela do app está segurando o banco de dados. Feche as outras abas do app e toque em Tentar de novo.";
+  var demoradas = 0;
+  var preso = false;
+  function mostrar(texto) {
+    if (typeof document === "undefined" || !document.body) return;
+    let caixa = document.getElementById("avisoBanco");
+    if (!caixa) {
+      caixa = document.createElement("div");
+      caixa.id = "avisoBanco";
+      caixa.className = "aviso-base erro aviso-banco";
+      caixa.setAttribute("role", "alert");
+      const frase = document.createElement("p");
+      const botao = document.createElement("button");
+      botao.className = "danger";
+      botao.textContent = "Tentar de novo";
+      botao.addEventListener("click", () => window.location.reload());
+      caixa.append(frase, botao);
+      document.body.appendChild(caixa);
+    }
+    caixa.querySelector("p").textContent = texto;
+  }
+  function esconder() {
+    if (typeof document === "undefined" || preso || demoradas > 0) return;
+    const caixa = document.getElementById("avisoBanco");
+    if (caixa) caixa.remove();
+  }
+  function avisarBancoPreso() {
+    preso = true;
+    console.warn("banco: outra aba está segurando o banco de dados");
+    mostrar(AVISO_PRESO);
+  }
+  function bancoLiberado() {
+    preso = false;
+    esconder();
+  }
+  function comAvisoDeDemora(promessa, ms = PRAZO_MS) {
+    let avisou = false;
+    const prazo = setTimeout(() => {
+      avisou = true;
+      demoradas++;
+      console.warn("banco: sem resposta há mais de " + ms / 1e3 + " s");
+      if (!preso) mostrar(AVISO_DEMORA);
+    }, ms);
+    const terminou = () => {
+      clearTimeout(prazo);
+      if (avisou) {
+        demoradas--;
+        esconder();
+      }
+    };
+    promessa.then(terminou, terminou);
+    return promessa;
+  }
+
   // js/src/db.js
   var DB_NAME = "bipabip_db";
   var DB_VERSION = 3;
   var _dbPromise = null;
   function abrirDB() {
     if (_dbPromise) return _dbPromise;
-    _dbPromise = new Promise((resolve, reject) => {
+    _dbPromise = comAvisoDeDemora(new Promise((resolve, reject) => {
       const req = indexedDB.open(DB_NAME, DB_VERSION);
       req.onupgradeneeded = (ev) => {
         const db = req.result;
@@ -153,14 +210,26 @@
           s.createIndex("chave", "chave", { unique: false });
         }
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
-      req.onblocked = () => reject(new Error("Upgrade do banco bloqueado por outra aba aberta."));
-    });
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onversionchange = () => {
+          db.close();
+          _dbPromise = null;
+          avisarBancoPreso();
+        };
+        bancoLiberado();
+        resolve(db);
+      };
+      req.onerror = () => {
+        _dbPromise = null;
+        reject(req.error);
+      };
+      req.onblocked = () => avisarBancoPreso();
+    }));
     return _dbPromise;
   }
   function tx(db, stores, modo, executor) {
-    return new Promise((resolve, reject) => {
+    return comAvisoDeDemora(new Promise((resolve, reject) => {
       const t = db.transaction(stores, modo);
       let resultado;
       t.oncomplete = () => resolve(resultado);
@@ -175,7 +244,7 @@
         }
         reject(e);
       });
-    });
+    }));
   }
   function avisar(evento = "bip:mudou") {
     if (typeof window !== "undefined") window.dispatchEvent(new Event(evento));
@@ -197,6 +266,25 @@
     const db = await abrirDB();
     return tx(db, ["config"], "readwrite", async (t) => {
       t.objectStore("config").put({ key: chave, value: valor });
+    });
+  }
+  async function atualizarSessao(id, patch) {
+    const db = await abrirDB();
+    const atualizada = await tx(db, ["sessoes"], "readwrite", async (t) => {
+      const store = t.objectStore("sessoes");
+      const atual = await reqProm(store.get(id));
+      if (!atual) throw new Error("Sessão não encontrada: " + id);
+      const nova = { ...atual, ...patch };
+      store.put(nova);
+      return nova;
+    });
+    avisar();
+    return atualizada;
+  }
+  async function obterSessao(id) {
+    const db = await abrirDB();
+    return tx(db, ["sessoes"], "readonly", async (t) => {
+      return await reqProm(t.objectStore("sessoes").get(id));
     });
   }
   async function listarSessoes({ maquina = null, status = null } = {}) {
@@ -259,6 +347,9 @@
   }
 
   // js/src/util.js
+  function agoraISO() {
+    return (/* @__PURE__ */ new Date()).toISOString();
+  }
   function carimboArquivo(data = /* @__PURE__ */ new Date()) {
     const p = (n) => String(n).padStart(2, "0");
     return data.getFullYear().toString() + p(data.getMonth() + 1) + p(data.getDate()) + "_" + p(data.getHours()) + p(data.getMinutes()) + p(data.getSeconds());
@@ -513,6 +604,35 @@
     return hash === hashArmazenado;
   }
 
+  // js/src/toque.js
+  var ESPERA_CLIQUE_MS = 250;
+  function aoAcionar(seletor, acao) {
+    let apertado = null;
+    let reserva = null;
+    const alvo = (ev) => ev.target instanceof Element ? ev.target.closest(seletor) : null;
+    window.addEventListener("pointerdown", (ev) => {
+      apertado = ev.button === 0 ? alvo(ev) : null;
+    }, true);
+    window.addEventListener("pointerup", (ev) => {
+      const el = alvo(ev);
+      if (!el || el !== apertado || el.disabled) return;
+      apertado = null;
+      reserva = setTimeout(() => {
+        reserva = null;
+        if (!el.isConnected) return;
+        console.warn("toque: o clique não chegou ao app; seguindo pelo botão do mouse");
+        acao(el);
+      }, ESPERA_CLIQUE_MS);
+    }, true);
+    window.addEventListener("click", (ev) => {
+      const el = alvo(ev);
+      if (!el || el.disabled) return;
+      clearTimeout(reserva);
+      reserva = null;
+      acao(el);
+    }, true);
+  }
+
   // js/src/authGate.js
   function montarGateSenha({ viewLoginId = "view-login", onLiberado }) {
     const viewLogin = document.getElementById(viewLoginId);
@@ -573,7 +693,7 @@
       inputSenha.value = "";
       inputSenha.focus();
     }
-    btnEntrar.addEventListener("click", tentarEntrar);
+    aoAcionar("#btnEntrar", tentarEntrar);
     inputSenha.addEventListener("keydown", (ev) => {
       if (ev.key === "Enter" && campoConfirmarSenha.classList.contains("hidden")) tentarEntrar();
     });
@@ -583,11 +703,85 @@
     iniciar();
   }
 
+  // js/src/finalizarSessao.js
+  async function marcarSessaoFinalizada(id) {
+    const fim = agoraISO();
+    await atualizarSessao(id, { status: "finalizada", fim });
+    console.log("finalizar: sessão marcada como finalizada");
+    return fim;
+  }
+  var fecharAtual = null;
+  var ouvindo = false;
+  function perguntar(html, aoAbrir) {
+    if (!ouvindo) {
+      ouvindo = true;
+      aoAcionar(".modal-final [data-acao]", (el) => {
+        if (fecharAtual) fecharAtual(el.getAttribute("data-acao"));
+      });
+    }
+    return abrirModal(`<div class="modal-final">${html}</div>`, {
+      onAbrir(overlay, fechar) {
+        fecharAtual = fechar;
+        if (aoAbrir) aoAbrir(fechar);
+      }
+    });
+  }
+  async function finalizarPelaLista(id) {
+    try {
+      const sessao = await obterSessao(id);
+      if (!sessao) {
+        toast("Sessão não encontrada.", "erro");
+        return false;
+      }
+      if (sessao.status === "finalizada") {
+        toast("Esta sessão já foi finalizada.", "aviso");
+        return true;
+      }
+      const resposta = await perguntar(`
+      <h3>Finalizar a contagem de ${escapar(sessao.setor)} — ${escapar(sessao.operador)}?</h3>
+      <p>Depois disso ela vira somente leitura.</p>
+      <div class="row">
+        <button data-acao="nao" class="ghost">Cancelar</button>
+        <button data-acao="sim" class="danger">Finalizar</button>
+      </div>
+    `);
+      if (resposta !== "sim") return false;
+      sessao.fim = await marcarSessaoFinalizada(id);
+      sessao.status = "finalizada";
+      const nuvem = window.BipNuvem;
+      if (nuvem && nuvem.pronto) await Promise.race([nuvem.pronto, new Promise((r) => setTimeout(r, 3e3))]);
+      let texto;
+      if (nuvem && nuvem.situacao.aparelho) {
+        const enviado = await nuvem.aguardarEnvio(id);
+        texto = enviado ? "Contagem enviada ao painel do gestor. Não precisa fazer mais nada." : "Sem internet agora. A contagem está salva e será enviada sozinha quando a conexão voltar (deixe o app aberto).";
+      } else {
+        await exportarArquivosSessao(sessao);
+        texto = "O arquivo .zip desta sessão foi baixado. Envie para o computador do gestor.";
+      }
+      await perguntar(`
+      <div class="aviso-base ok aviso-grande" role="status">Sessão finalizada. ${texto}</div>
+      <div class="row"><button data-acao="ok" class="primary">OK</button></div>
+    `);
+      return true;
+    } catch (erro) {
+      console.error("finalizar:", erro);
+      await perguntar(`
+      <div class="aviso-base erro aviso-grande" role="alert">Deu um erro ao finalizar. A contagem está salva neste computador.</div>
+      <p class="detalhe-tecnico">Detalhe técnico: ${escapar(erro && erro.message || erro)}</p>
+      <div class="row"><button data-acao="ok" class="ghost">Fechar</button></div>
+    `);
+      return false;
+    }
+  }
+
   // js/src/historico.js
   var todasSessoes = [];
   var sessaoSelecionada = null;
   var viewLista = document.getElementById("view-lista");
   var viewDetalhe = document.getElementById("view-detalhe");
+  aoAcionar("[data-finalizar]", async (el) => {
+    if (await finalizarPelaLista(el.getAttribute("data-finalizar"))) await carregar();
+  });
   montarGateSenha({ onLiberado: () => {
     viewLista.classList.remove("hidden");
     carregar();
@@ -613,7 +807,7 @@
       <td>${s.setor}</td><td>${s.operador}</td>
       <td>${formatarDataHora(s.inicio)}</td><td>${formatarDataHora(s.fim)}</td>
       <td>${s.maquina}</td>
-      <td><button data-abrir="${s.id}" class="ghost">Abrir</button></td>
+      <td><button data-abrir="${s.id}" class="ghost">Abrir</button>${s.status !== "finalizada" ? ` <button data-finalizar="${s.id}" class="primary">Finalizar</button>` : ""}</td>
       <td><button data-excluir="${s.id}" class="danger"><i class="ic ic-lixeira" aria-hidden="true"></i>Excluir</button></td>
     </tr>
   `).join("") || '<tr><td colspan="8" style="color:var(--text-dim)">Nenhuma sessão encontrada.</td></tr>';

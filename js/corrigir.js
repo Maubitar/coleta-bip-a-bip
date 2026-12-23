@@ -1,7 +1,7 @@
 // Gerado automaticamente a partir de js/src/corrigir.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "806dadf";
+  var BUILD = "651f18f";
 
   // js/src/marca.js
   function colocar(seletor, arquivo) {
@@ -121,13 +121,70 @@
     return [];
   }
 
+  // js/src/avisoBanco.js
+  var PRAZO_MS = 8e3;
+  var AVISO_DEMORA = "O banco de dados deste computador está demorando. Feche as outras abas do app e toque em Tentar de novo.";
+  var AVISO_PRESO = "Outra aba ou janela do app está segurando o banco de dados. Feche as outras abas do app e toque em Tentar de novo.";
+  var demoradas = 0;
+  var preso = false;
+  function mostrar(texto) {
+    if (typeof document === "undefined" || !document.body) return;
+    let caixa = document.getElementById("avisoBanco");
+    if (!caixa) {
+      caixa = document.createElement("div");
+      caixa.id = "avisoBanco";
+      caixa.className = "aviso-base erro aviso-banco";
+      caixa.setAttribute("role", "alert");
+      const frase = document.createElement("p");
+      const botao = document.createElement("button");
+      botao.className = "danger";
+      botao.textContent = "Tentar de novo";
+      botao.addEventListener("click", () => window.location.reload());
+      caixa.append(frase, botao);
+      document.body.appendChild(caixa);
+    }
+    caixa.querySelector("p").textContent = texto;
+  }
+  function esconder() {
+    if (typeof document === "undefined" || preso || demoradas > 0) return;
+    const caixa = document.getElementById("avisoBanco");
+    if (caixa) caixa.remove();
+  }
+  function avisarBancoPreso() {
+    preso = true;
+    console.warn("banco: outra aba está segurando o banco de dados");
+    mostrar(AVISO_PRESO);
+  }
+  function bancoLiberado() {
+    preso = false;
+    esconder();
+  }
+  function comAvisoDeDemora(promessa, ms = PRAZO_MS) {
+    let avisou = false;
+    const prazo = setTimeout(() => {
+      avisou = true;
+      demoradas++;
+      console.warn("banco: sem resposta há mais de " + ms / 1e3 + " s");
+      if (!preso) mostrar(AVISO_DEMORA);
+    }, ms);
+    const terminou = () => {
+      clearTimeout(prazo);
+      if (avisou) {
+        demoradas--;
+        esconder();
+      }
+    };
+    promessa.then(terminou, terminou);
+    return promessa;
+  }
+
   // js/src/db.js
   var DB_NAME = "bipabip_db";
   var DB_VERSION = 3;
   var _dbPromise = null;
   function abrirDB() {
     if (_dbPromise) return _dbPromise;
-    _dbPromise = new Promise((resolve, reject) => {
+    _dbPromise = comAvisoDeDemora(new Promise((resolve, reject) => {
       const req = indexedDB.open(DB_NAME, DB_VERSION);
       req.onupgradeneeded = (ev) => {
         const db = req.result;
@@ -161,14 +218,26 @@
           s.createIndex("chave", "chave", { unique: false });
         }
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
-      req.onblocked = () => reject(new Error("Upgrade do banco bloqueado por outra aba aberta."));
-    });
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onversionchange = () => {
+          db.close();
+          _dbPromise = null;
+          avisarBancoPreso();
+        };
+        bancoLiberado();
+        resolve(db);
+      };
+      req.onerror = () => {
+        _dbPromise = null;
+        reject(req.error);
+      };
+      req.onblocked = () => avisarBancoPreso();
+    }));
     return _dbPromise;
   }
   function tx(db, stores, modo, executor) {
-    return new Promise((resolve, reject) => {
+    return comAvisoDeDemora(new Promise((resolve, reject) => {
       const t = db.transaction(stores, modo);
       let resultado;
       t.oncomplete = () => resolve(resultado);
@@ -183,7 +252,7 @@
         }
         reject(e);
       });
-    });
+    }));
   }
   function avisar(evento = "bip:mudou") {
     if (typeof window !== "undefined") window.dispatchEvent(new Event(evento));
@@ -397,6 +466,35 @@
     return hash === hashArmazenado;
   }
 
+  // js/src/toque.js
+  var ESPERA_CLIQUE_MS = 250;
+  function aoAcionar(seletor, acao) {
+    let apertado = null;
+    let reserva = null;
+    const alvo = (ev) => ev.target instanceof Element ? ev.target.closest(seletor) : null;
+    window.addEventListener("pointerdown", (ev) => {
+      apertado = ev.button === 0 ? alvo(ev) : null;
+    }, true);
+    window.addEventListener("pointerup", (ev) => {
+      const el = alvo(ev);
+      if (!el || el !== apertado || el.disabled) return;
+      apertado = null;
+      reserva = setTimeout(() => {
+        reserva = null;
+        if (!el.isConnected) return;
+        console.warn("toque: o clique não chegou ao app; seguindo pelo botão do mouse");
+        acao(el);
+      }, ESPERA_CLIQUE_MS);
+    }, true);
+    window.addEventListener("click", (ev) => {
+      const el = alvo(ev);
+      if (!el || el.disabled) return;
+      clearTimeout(reserva);
+      reserva = null;
+      acao(el);
+    }, true);
+  }
+
   // js/src/authGate.js
   function montarGateSenha({ viewLoginId = "view-login", onLiberado }) {
     const viewLogin = document.getElementById(viewLoginId);
@@ -457,7 +555,7 @@
       inputSenha.value = "";
       inputSenha.focus();
     }
-    btnEntrar.addEventListener("click", tentarEntrar);
+    aoAcionar("#btnEntrar", tentarEntrar);
     inputSenha.addEventListener("keydown", (ev) => {
       if (ev.key === "Enter" && campoConfirmarSenha.classList.contains("hidden")) tentarEntrar();
     });

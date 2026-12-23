@@ -17,6 +17,7 @@
 
 import { limparCodigo, variacoesDeCodigo } from './leitura.js';
 import { PREFIXO_DESCONHECIDO, limparCupom, vendasAtivas } from './vendas.js';
+import { comAvisoDeDemora, avisarBancoPreso, bancoLiberado } from './avisoBanco.js';
 
 const DB_NAME = 'bipabip_db';
 const DB_VERSION = 3;
@@ -25,7 +26,7 @@ let _dbPromise = null;
 
 export function abrirDB() {
   if (_dbPromise) return _dbPromise;
-  _dbPromise = new Promise((resolve, reject) => {
+  _dbPromise = comAvisoDeDemora(new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = (ev) => {
       const db = req.result;
@@ -59,15 +60,22 @@ export function abrirDB() {
         s.createIndex('chave', 'chave', { unique: false });
       }
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-    req.onblocked = () => reject(new Error('Upgrade do banco bloqueado por outra aba aberta.'));
-  });
+    req.onsuccess = () => {
+      const db = req.result;
+      // uma versão mais nova do app (outra aba) precisa do banco: solta e avisa
+      db.onversionchange = () => { db.close(); _dbPromise = null; avisarBancoPreso(); };
+      bancoLiberado();
+      resolve(db);
+    };
+    req.onerror = () => { _dbPromise = null; reject(req.error); };
+    // outra aba segura uma versão antiga: avisa e continua esperando (abre sozinho quando ela fechar)
+    req.onblocked = () => avisarBancoPreso();
+  }));
   return _dbPromise;
 }
 
 function tx(db, stores, modo, executor) {
-  return new Promise((resolve, reject) => {
+  return comAvisoDeDemora(new Promise((resolve, reject) => {
     const t = db.transaction(stores, modo);
     let resultado;
     t.oncomplete = () => resolve(resultado);
@@ -79,7 +87,7 @@ function tx(db, stores, modo, executor) {
       try { t.abort(); } catch (_) {}
       reject(e);
     });
-  });
+  }));
 }
 
 // Avisa a sincronização (js/nuvem.js) de que algo mudou no banco. Não custa nada ao bipar.

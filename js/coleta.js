@@ -1,7 +1,7 @@
 // Gerado automaticamente a partir de js/src/coleta.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "806dadf";
+  var BUILD = "651f18f";
 
   // js/src/marca.js
   function colocar(seletor, arquivo) {
@@ -169,13 +169,70 @@
     return { sessoes: sessoesFinais, vendido, contado, registros };
   }
 
+  // js/src/avisoBanco.js
+  var PRAZO_MS = 8e3;
+  var AVISO_DEMORA = "O banco de dados deste computador está demorando. Feche as outras abas do app e toque em Tentar de novo.";
+  var AVISO_PRESO = "Outra aba ou janela do app está segurando o banco de dados. Feche as outras abas do app e toque em Tentar de novo.";
+  var demoradas = 0;
+  var preso = false;
+  function mostrar(texto) {
+    if (typeof document === "undefined" || !document.body) return;
+    let caixa = document.getElementById("avisoBanco");
+    if (!caixa) {
+      caixa = document.createElement("div");
+      caixa.id = "avisoBanco";
+      caixa.className = "aviso-base erro aviso-banco";
+      caixa.setAttribute("role", "alert");
+      const frase = document.createElement("p");
+      const botao = document.createElement("button");
+      botao.className = "danger";
+      botao.textContent = "Tentar de novo";
+      botao.addEventListener("click", () => window.location.reload());
+      caixa.append(frase, botao);
+      document.body.appendChild(caixa);
+    }
+    caixa.querySelector("p").textContent = texto;
+  }
+  function esconder() {
+    if (typeof document === "undefined" || preso || demoradas > 0) return;
+    const caixa = document.getElementById("avisoBanco");
+    if (caixa) caixa.remove();
+  }
+  function avisarBancoPreso() {
+    preso = true;
+    console.warn("banco: outra aba está segurando o banco de dados");
+    mostrar(AVISO_PRESO);
+  }
+  function bancoLiberado() {
+    preso = false;
+    esconder();
+  }
+  function comAvisoDeDemora(promessa, ms = PRAZO_MS) {
+    let avisou = false;
+    const prazo = setTimeout(() => {
+      avisou = true;
+      demoradas++;
+      console.warn("banco: sem resposta há mais de " + ms / 1e3 + " s");
+      if (!preso) mostrar(AVISO_DEMORA);
+    }, ms);
+    const terminou = () => {
+      clearTimeout(prazo);
+      if (avisou) {
+        demoradas--;
+        esconder();
+      }
+    };
+    promessa.then(terminou, terminou);
+    return promessa;
+  }
+
   // js/src/db.js
   var DB_NAME = "bipabip_db";
   var DB_VERSION = 3;
   var _dbPromise = null;
   function abrirDB() {
     if (_dbPromise) return _dbPromise;
-    _dbPromise = new Promise((resolve, reject) => {
+    _dbPromise = comAvisoDeDemora(new Promise((resolve, reject) => {
       const req = indexedDB.open(DB_NAME, DB_VERSION);
       req.onupgradeneeded = (ev) => {
         const db = req.result;
@@ -209,14 +266,26 @@
           s.createIndex("chave", "chave", { unique: false });
         }
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
-      req.onblocked = () => reject(new Error("Upgrade do banco bloqueado por outra aba aberta."));
-    });
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onversionchange = () => {
+          db.close();
+          _dbPromise = null;
+          avisarBancoPreso();
+        };
+        bancoLiberado();
+        resolve(db);
+      };
+      req.onerror = () => {
+        _dbPromise = null;
+        reject(req.error);
+      };
+      req.onblocked = () => avisarBancoPreso();
+    }));
     return _dbPromise;
   }
   function tx(db, stores, modo, executor) {
-    return new Promise((resolve, reject) => {
+    return comAvisoDeDemora(new Promise((resolve, reject) => {
       const t = db.transaction(stores, modo);
       let resultado;
       t.oncomplete = () => resolve(resultado);
@@ -231,7 +300,7 @@
         }
         reject(e);
       });
-    });
+    }));
   }
   function avisar(evento = "bip:mudou") {
     if (typeof window !== "undefined") window.dispatchEvent(new Event(evento));
@@ -737,22 +806,6 @@
         if (ev.target === overlay) fechar(null);
       });
       if (onAbrir) onAbrir(overlay, fechar);
-    });
-  }
-  function confirmar(mensagem) {
-    return new Promise((resolve) => {
-      abrirModal(`
-      <h3>${mensagem}</h3>
-      <div class="row" style="margin-top:1em">
-        <button data-acao="nao" class="ghost">Cancelar</button>
-        <button data-acao="sim" class="danger">Confirmar</button>
-      </div>
-    `, {
-        onAbrir(overlay, fechar) {
-          overlay.querySelector('[data-acao="sim"]').addEventListener("click", () => fechar(true));
-          overlay.querySelector('[data-acao="nao"]').addEventListener("click", () => fechar(false));
-        }
-      }).then(resolve);
     });
   }
 
@@ -1368,6 +1421,130 @@
     }
   }
 
+  // js/src/toque.js
+  var ESPERA_CLIQUE_MS = 250;
+  function aoAcionar(seletor, acao) {
+    let apertado = null;
+    let reserva = null;
+    const alvo = (ev) => ev.target instanceof Element ? ev.target.closest(seletor) : null;
+    window.addEventListener("pointerdown", (ev) => {
+      apertado = ev.button === 0 ? alvo(ev) : null;
+    }, true);
+    window.addEventListener("pointerup", (ev) => {
+      const el = alvo(ev);
+      if (!el || el !== apertado || el.disabled) return;
+      apertado = null;
+      reserva = setTimeout(() => {
+        reserva = null;
+        if (!el.isConnected) return;
+        console.warn("toque: o clique não chegou ao app; seguindo pelo botão do mouse");
+        acao(el);
+      }, ESPERA_CLIQUE_MS);
+    }, true);
+    window.addEventListener("click", (ev) => {
+      const el = alvo(ev);
+      if (!el || el.disabled) return;
+      clearTimeout(reserva);
+      reserva = null;
+      acao(el);
+    }, true);
+  }
+
+  // js/src/finalizarSessao.js
+  async function marcarSessaoFinalizada(id) {
+    const fim = agoraISO();
+    await atualizarSessao(id, { status: "finalizada", fim });
+    console.log("finalizar: sessão marcada como finalizada");
+    return fim;
+  }
+  var fecharAtual = null;
+  var ouvindo = false;
+  function perguntar(html, aoAbrir) {
+    if (!ouvindo) {
+      ouvindo = true;
+      aoAcionar(".modal-final [data-acao]", (el) => {
+        if (fecharAtual) fecharAtual(el.getAttribute("data-acao"));
+      });
+    }
+    return abrirModal(`<div class="modal-final">${html}</div>`, {
+      onAbrir(overlay, fechar) {
+        fecharAtual = fechar;
+        if (aoAbrir) aoAbrir(fechar);
+      }
+    });
+  }
+  async function finalizarPelaLista(id) {
+    try {
+      const sessao = await obterSessao(id);
+      if (!sessao) {
+        toast("Sessão não encontrada.", "erro");
+        return false;
+      }
+      if (sessao.status === "finalizada") {
+        toast("Esta sessão já foi finalizada.", "aviso");
+        return true;
+      }
+      const resposta = await perguntar(`
+      <h3>Finalizar a contagem de ${escapar(sessao.setor)} — ${escapar(sessao.operador)}?</h3>
+      <p>Depois disso ela vira somente leitura.</p>
+      <div class="row">
+        <button data-acao="nao" class="ghost">Cancelar</button>
+        <button data-acao="sim" class="danger">Finalizar</button>
+      </div>
+    `);
+      if (resposta !== "sim") return false;
+      sessao.fim = await marcarSessaoFinalizada(id);
+      sessao.status = "finalizada";
+      const nuvem = window.BipNuvem;
+      if (nuvem && nuvem.pronto) await Promise.race([nuvem.pronto, new Promise((r) => setTimeout(r, 3e3))]);
+      let texto;
+      if (nuvem && nuvem.situacao.aparelho) {
+        const enviado = await nuvem.aguardarEnvio(id);
+        texto = enviado ? "Contagem enviada ao painel do gestor. Não precisa fazer mais nada." : "Sem internet agora. A contagem está salva e será enviada sozinha quando a conexão voltar (deixe o app aberto).";
+      } else {
+        await exportarArquivosSessao(sessao);
+        texto = "O arquivo .zip desta sessão foi baixado. Envie para o computador do gestor.";
+      }
+      await perguntar(`
+      <div class="aviso-base ok aviso-grande" role="status">Sessão finalizada. ${texto}</div>
+      <div class="row"><button data-acao="ok" class="primary">OK</button></div>
+    `);
+      return true;
+    } catch (erro) {
+      console.error("finalizar:", erro);
+      await perguntar(`
+      <div class="aviso-base erro aviso-grande" role="alert">Deu um erro ao finalizar. A contagem está salva neste computador.</div>
+      <p class="detalhe-tecnico">Detalhe técnico: ${escapar(erro && erro.message || erro)}</p>
+      <div class="row"><button data-acao="ok" class="ghost">Fechar</button></div>
+    `);
+      return false;
+    }
+  }
+
+  // js/src/teclas.js
+  var TECLAS_DO_APP = ["F2", "F8", "F12"];
+  var CHAVE2 = "bipabip_tecla_perdida";
+  var VALIDADE_MS = 7 * 24 * 60 * 60 * 1e3;
+  function anotarTeclaPerdida(tecla) {
+    try {
+      localStorage.setItem(CHAVE2, JSON.stringify({ tecla, ts: Date.now() }));
+    } catch (_) {
+    }
+  }
+  function vigiarTeclas() {
+    const baixadas = /* @__PURE__ */ new Set();
+    window.addEventListener("keydown", (ev) => {
+      if (TECLAS_DO_APP.includes(ev.key)) baixadas.add(ev.key);
+    }, true);
+    window.addEventListener("keyup", (ev) => {
+      if (!TECLAS_DO_APP.includes(ev.key)) return;
+      if (!baixadas.delete(ev.key)) {
+        console.warn(`teclas: ${ev.key} não chegou ao app`);
+        anotarTeclaPerdida(ev.key);
+      }
+    }, true);
+  }
+
   // js/src/coleta.js
   var JANELA_REPETICAO_MS = 1e4;
   var LIMITE_REPETICAO = 15;
@@ -1383,6 +1560,7 @@
   };
   function mostrarView(nome) {
     Object.entries(views).forEach(([k, el]) => el.classList.toggle("hidden", k !== nome));
+    if (nome === "finalizacao" || nome === "concluido") window.scrollTo(0, 0);
     if (nome !== "contagem" && modoVenda) definirModoVenda(false, { silencioso: true });
   }
   var sessaoAtual = null;
@@ -1533,6 +1711,7 @@
         <div style="color:var(--text-dim);font-size:1rem">Início: ${formatarDataHora(s.inicio)}</div>
       </div>
       <button data-continuar="${s.id}" class="primary" style="flex:0 0 auto">Continuar</button>
+      <button data-finalizar="${s.id}" class="danger" style="flex:0 0 auto">Finalizar</button>
     </div>
   `).join("");
     div.querySelectorAll("[data-continuar]").forEach((btn) => {
@@ -1825,10 +2004,13 @@
       else await executarDesfazer();
     }
   });
+  function focarLeituraSemRolar() {
+    elInputLeitura.focus({ preventScroll: true });
+  }
   elInputLeitura.addEventListener("blur", () => {
     if (!views.contagem.classList.contains("hidden")) {
       setTimeout(() => {
-        if (!document.querySelector(".modal-overlay") && !(document.activeElement && document.activeElement.hasAttribute("data-livre"))) elInputLeitura.focus();
+        if (!document.querySelector(".modal-overlay") && !(document.activeElement && document.activeElement.hasAttribute("data-livre"))) focarLeituraSemRolar();
       }, 50);
     }
   });
@@ -1950,15 +2132,51 @@
   var emTexto = (v) => String(v ?? "");
   var itensEmTexto = (itens) => itens.map((i) => ({ ...i, sku: emTexto(i.sku), ean: emTexto(i.ean), descricao: emTexto(i.descricao) }));
   async function irParaChecagem() {
+    if (finalizandoSemResumo) return;
+    console.log("finalizar: início");
+    armarVigiaDoResumo();
     try {
       await montarChecagem();
+      desarmarVigiaDoResumo();
     } catch (erro) {
+      desarmarVigiaDoResumo();
       await avisarErroFinalizacao(erro);
     }
+  }
+  var PRAZO_RESUMO_MS = 3e3;
+  var vigiaResumo = null;
+  var fecharAvisoDemora = null;
+  function armarVigiaDoResumo() {
+    if (vigiaResumo || fecharAvisoDemora || avisoFinalizacaoAberto) return;
+    vigiaResumo = setTimeout(avisarDemora, PRAZO_RESUMO_MS);
+  }
+  function desarmarVigiaDoResumo() {
+    clearTimeout(vigiaResumo);
+    vigiaResumo = null;
+    if (fecharAvisoDemora) fecharAvisoDemora("pronto");
+  }
+  async function avisarDemora() {
+    vigiaResumo = null;
+    if (views.contagem.classList.contains("hidden")) return;
+    console.warn("finalizar: a tela de resumo está demorando");
+    const escolha = await perguntar(`
+    <div class="aviso-base atencao aviso-grande" role="alert">A tela de resumo está demorando.</div>
+    <p class="detalhe-tecnico">A contagem está salva neste computador.</p>
+    <div class="row">
+      <button data-acao="esperar" class="ghost">Esperar</button>
+      <button data-acao="finalizar" class="danger">Finalizar mesmo assim</button>
+    </div>
+  `, (fechar) => {
+      fecharAvisoDemora = fechar;
+    });
+    fecharAvisoDemora = null;
+    if (escolha === "finalizar") await finalizarSemResumo();
+    else if (escolha !== "pronto") armarVigiaDoResumo();
   }
   async function montarChecagem() {
     if (sugestaoPendente) esconderSugestao();
     const itens = itensEmTexto((await obterItensSessao(sessaoAtual.id)).filter((i) => i.qtd !== 0));
+    console.log(`finalizar: itens lidos (${itens.length})`);
     const skus = itens.filter((i) => !ehDesconhecido(i.chave)).sort((a, b) => String(a.sku ?? "").localeCompare(String(b.sku ?? "")));
     const todosDesconhecidos = itens.filter((i) => ehDesconhecido(i.chave));
     const desconhecidos = todosDesconhecidos.filter((i) => !produtoReconhecido(i.chave));
@@ -1970,6 +2188,8 @@
       const r = produtoReconhecido(i.chave);
       return `<tr><td>${escapar(i.ean || codigoDoDesconhecido(i.chave))}${r ? `<br><small style="color:var(--ok)">já reconhecido: ${escapar(r.descricao || r.sku)} (${escapar(r.sku)})</small>` : ""}</td><td>${escapar(i.qtd)}</td></tr>`;
     }).join("") || '<tr><td colspan="2" style="color:var(--text-dim)">Nenhum desconhecido.</td></tr>';
+    console.log("finalizar: resumo montado");
+    if (sessaoAtual.status === "finalizada") return;
     mostrarView("finalizacao");
   }
   var avisoFinalizacaoAberto = false;
@@ -1977,24 +2197,23 @@
     console.error("finalizar:", erro);
     if (avisoFinalizacaoAberto) return;
     avisoFinalizacaoAberto = true;
-    const escolha = await abrirModal(`
+    const escolha = await perguntar(`
     <div class="aviso-base erro aviso-grande" role="alert">Deu um erro ao finalizar. A contagem está salva neste computador.</div>
     <p class="detalhe-tecnico">Detalhe técnico: ${escapar(erro && erro.message || erro)}</p>
     <div class="row">
       <button data-acao="voltar" class="ghost">Voltar</button>
       <button data-acao="finalizar" class="danger">Finalizar mesmo assim</button>
     </div>
-  `, {
-      onAbrir(overlay, fechar) {
-        overlay.querySelector('[data-acao="voltar"]').addEventListener("click", () => fechar(null));
-        overlay.querySelector('[data-acao="finalizar"]').addEventListener("click", () => fechar("finalizar"));
-      }
-    });
+  `);
     avisoFinalizacaoAberto = false;
     if (escolha === "finalizar") await finalizarSemResumo();
     else if (!views.contagem.classList.contains("hidden")) elInputLeitura.focus();
   }
+  var finalizandoSemResumo = false;
   async function finalizarSemResumo() {
+    if (finalizandoSemResumo) return;
+    finalizandoSemResumo = true;
+    toast("Finalizando a contagem…", "");
     try {
       await marcarFinalizada();
       await concluir();
@@ -2007,24 +2226,34 @@
       mostrarView("concluido");
       document.getElementById("concluidoTitulo").textContent = "Sessão finalizada";
       document.getElementById("concluidoTexto").textContent = "A contagem está salva neste computador. Se o gestor não a receber, avise-o.";
+    } finally {
+      finalizandoSemResumo = false;
     }
   }
   async function marcarFinalizada() {
     if (sessaoAtual.status === "finalizada") return;
-    const fim = agoraISO();
-    await atualizarSessao(sessaoAtual.id, { status: "finalizada", fim });
-    sessaoAtual.fim = fim;
+    sessaoAtual.fim = await marcarSessaoFinalizada(sessaoAtual.id);
     sessaoAtual.status = "finalizada";
   }
-  document.getElementById("btnFinalizar").addEventListener("click", irParaChecagem);
+  aoAcionar("#btnFinalizar", () => irParaChecagem());
+  aoAcionar("[data-finalizar]", async (el) => {
+    if (await finalizarPelaLista(el.getAttribute("data-finalizar"))) await popularSessoesAbertas();
+  });
+  vigiarTeclas();
   document.getElementById("btnVoltarContagem").addEventListener("click", () => {
     mostrarView("contagem");
     elInputLeitura.focus();
   });
   async function confirmarFinalizacao() {
     try {
-      const ok = await confirmar("Finalizar sessão? Depois disso ela vira somente leitura.");
-      if (!ok) return;
+      const resposta = await perguntar(`
+      <h3>Finalizar sessão? Depois disso ela vira somente leitura.</h3>
+      <div class="row">
+        <button data-acao="nao" class="ghost">Cancelar</button>
+        <button data-acao="sim" class="primary">Confirmar</button>
+      </div>
+    `);
+      if (resposta !== "sim") return;
       await marcarFinalizada();
       await concluir();
     } catch (erro) {
@@ -2052,7 +2281,7 @@
     texto.textContent = enviado ? "Contagem enviada ao painel do gestor. Não precisa fazer mais nada." : "Sem internet agora. A contagem está salva e será enviada sozinha quando a conexão voltar (deixe o app aberto). Se não houver internet hoje, baixe o .zip e entregue ao gestor.";
   }
   document.getElementById("btnBaixarZip").addEventListener("click", () => exportarArquivosSessao(sessaoAtual));
-  document.getElementById("btnConfirmarFinalizar").addEventListener("click", confirmarFinalizacao);
+  aoAcionar("#btnConfirmarFinalizar", () => confirmarFinalizacao());
   var modoVenda = false;
   var vendasSessao = [];
   var vendaPendente = null;
@@ -2406,9 +2635,9 @@
     }
   });
   elProcura.addEventListener("blur", () => setTimeout(() => {
-    if (document.activeElement === document.body && !document.querySelector(".modal-overlay") && !views.contagem.classList.contains("hidden")) elInputLeitura.focus();
+    if (document.activeElement === document.body && !document.querySelector(".modal-overlay") && !views.contagem.classList.contains("hidden")) focarLeituraSemRolar();
   }, 250));
-  document.addEventListener("keydown", (ev) => {
+  window.addEventListener("keydown", (ev) => {
     if (views.contagem.classList.contains("hidden")) return;
     if (ev.key === "F2") {
       ev.preventDefault();
@@ -2422,7 +2651,11 @@
     } else if (ev.key === "F12") {
       ev.preventDefault();
       irParaChecagem();
-    } else if (ev.key === "Escape" && vendaPendente) {
+    }
+  }, true);
+  document.addEventListener("keydown", (ev) => {
+    if (views.contagem.classList.contains("hidden")) return;
+    if (ev.key === "Escape" && vendaPendente) {
       ev.preventDefault();
       cancelarVendaPendente();
     } else if (ev.key === "Escape" && chaveMarcada && !document.querySelector(".modal-overlay")) {

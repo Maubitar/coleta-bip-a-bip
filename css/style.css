@@ -500,3 +500,9 @@ body.modo-venda .contadores .box .num { color: #8a5200; }
 .lista-blocos .cartao-item button { width: auto; min-width: 10em; }
 /* 3.3.1: erro ao finalizar */
 .detalhe-tecnico { font-size: 1.125rem; color: var(--text-dim); overflow-wrap: anywhere; }
+/* 3.3.3: aviso do banco e Finalizar pela lista de sessões */
+.aviso-banco { position: fixed; left: 0.6em; right: 0.6em; bottom: 0.6em; z-index: 200; text-align: center; max-width: 720px; margin: 0 auto; box-shadow: 0 10px 40px rgba(12, 20, 44, 0.35); }
+.aviso-banco button { min-height: 52px; }
+.sessao-aberta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6em; padding: 0.5em 0; border-bottom: 1px solid var(--border); }
+.sessao-botoes { display: flex; gap: 0.6em; flex-wrap: wrap; }
+.sessao-botoes .btn, .sessao-botoes button { min-height: 48px; }

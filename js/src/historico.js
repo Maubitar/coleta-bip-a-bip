@@ -6,6 +6,8 @@ import { formatarDataHora } from './util.js';
 import { toast, abrirModal } from './ui.js';
 import { exportarArquivosSessao } from './exportarSessao.js';
 import { montarGateSenha } from './authGate.js';
+import { finalizarPelaLista } from './finalizarSessao.js';
+import { aoAcionar } from './toque.js';
 
 let todasSessoes = [];
 let sessaoSelecionada = null;
@@ -13,6 +15,7 @@ let sessaoSelecionada = null;
 const viewLista = document.getElementById('view-lista');
 const viewDetalhe = document.getElementById('view-detalhe');
 
+aoAcionar('[data-finalizar]', async (el) => { if (await finalizarPelaLista(el.getAttribute('data-finalizar'))) await carregar(); });
 montarGateSenha({ onLiberado: () => { viewLista.classList.remove('hidden'); carregar(); } });
 
 async function carregar() {
@@ -43,7 +46,7 @@ function renderizarLista() {
       <td>${s.setor}</td><td>${s.operador}</td>
       <td>${formatarDataHora(s.inicio)}</td><td>${formatarDataHora(s.fim)}</td>
       <td>${s.maquina}</td>
-      <td><button data-abrir="${s.id}" class="ghost">Abrir</button></td>
+      <td><button data-abrir="${s.id}" class="ghost">Abrir</button>${s.status !== 'finalizada' ? ` <button data-finalizar="${s.id}" class="primary">Finalizar</button>` : ''}</td>
       <td><button data-excluir="${s.id}" class="danger"><i class="ic ic-lixeira" aria-hidden="true"></i>Excluir</button></td>
     </tr>
   `).join('') || '<tr><td colspan="8" style="color:var(--text-dim)">Nenhuma sessão encontrada.</td></tr>';

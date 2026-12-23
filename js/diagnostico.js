@@ -1,8 +1,8 @@
 // Gerado automaticamente a partir de js/src/diagnostico.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var VERSAO = "3.3.2";
-  var BUILD = "806dadf";
+  var VERSAO = "3.3.3";
+  var BUILD = "651f18f";
 
   // js/src/marca.js
   function colocar(seletor, arquivo) {
@@ -105,13 +105,70 @@
     });
   });
 
+  // js/src/avisoBanco.js
+  var PRAZO_MS = 8e3;
+  var AVISO_DEMORA = "O banco de dados deste computador está demorando. Feche as outras abas do app e toque em Tentar de novo.";
+  var AVISO_PRESO = "Outra aba ou janela do app está segurando o banco de dados. Feche as outras abas do app e toque em Tentar de novo.";
+  var demoradas = 0;
+  var preso = false;
+  function mostrar(texto) {
+    if (typeof document === "undefined" || !document.body) return;
+    let caixa = document.getElementById("avisoBanco");
+    if (!caixa) {
+      caixa = document.createElement("div");
+      caixa.id = "avisoBanco";
+      caixa.className = "aviso-base erro aviso-banco";
+      caixa.setAttribute("role", "alert");
+      const frase = document.createElement("p");
+      const botao = document.createElement("button");
+      botao.className = "danger";
+      botao.textContent = "Tentar de novo";
+      botao.addEventListener("click", () => window.location.reload());
+      caixa.append(frase, botao);
+      document.body.appendChild(caixa);
+    }
+    caixa.querySelector("p").textContent = texto;
+  }
+  function esconder() {
+    if (typeof document === "undefined" || preso || demoradas > 0) return;
+    const caixa = document.getElementById("avisoBanco");
+    if (caixa) caixa.remove();
+  }
+  function avisarBancoPreso() {
+    preso = true;
+    console.warn("banco: outra aba está segurando o banco de dados");
+    mostrar(AVISO_PRESO);
+  }
+  function bancoLiberado() {
+    preso = false;
+    esconder();
+  }
+  function comAvisoDeDemora(promessa, ms = PRAZO_MS) {
+    let avisou = false;
+    const prazo = setTimeout(() => {
+      avisou = true;
+      demoradas++;
+      console.warn("banco: sem resposta há mais de " + ms / 1e3 + " s");
+      if (!preso) mostrar(AVISO_DEMORA);
+    }, ms);
+    const terminou = () => {
+      clearTimeout(prazo);
+      if (avisou) {
+        demoradas--;
+        esconder();
+      }
+    };
+    promessa.then(terminou, terminou);
+    return promessa;
+  }
+
   // js/src/db.js
   var DB_NAME = "bipabip_db";
   var DB_VERSION = 3;
   var _dbPromise = null;
   function abrirDB() {
     if (_dbPromise) return _dbPromise;
-    _dbPromise = new Promise((resolve, reject) => {
+    _dbPromise = comAvisoDeDemora(new Promise((resolve, reject) => {
       const req = indexedDB.open(DB_NAME, DB_VERSION);
       req.onupgradeneeded = (ev) => {
         const db = req.result;
@@ -145,14 +202,26 @@
           s.createIndex("chave", "chave", { unique: false });
         }
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
-      req.onblocked = () => reject(new Error("Upgrade do banco bloqueado por outra aba aberta."));
-    });
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onversionchange = () => {
+          db.close();
+          _dbPromise = null;
+          avisarBancoPreso();
+        };
+        bancoLiberado();
+        resolve(db);
+      };
+      req.onerror = () => {
+        _dbPromise = null;
+        reject(req.error);
+      };
+      req.onblocked = () => avisarBancoPreso();
+    }));
     return _dbPromise;
   }
   function tx(db, stores, modo, executor) {
-    return new Promise((resolve, reject) => {
+    return comAvisoDeDemora(new Promise((resolve, reject) => {
       const t = db.transaction(stores, modo);
       let resultado;
       t.oncomplete = () => resolve(resultado);
@@ -167,7 +236,7 @@
         }
         reject(e);
       });
-    });
+    }));
   }
   function reqProm(request) {
     return new Promise((resolve, reject) => {
@@ -192,6 +261,50 @@
   // js/src/util.js
   function escapar(texto) {
     return String(texto ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  // js/src/teclas.js
+  var TECLAS_DO_APP = ["F2", "F8", "F12"];
+  var AVISO_EXTENSAO = "Uma extensão do Chrome pode estar atrapalhando o app. Desligue as extensões em chrome://extensions e recarregue pela setinha do Chrome.";
+  var CHAVE = "bipabip_tecla_perdida";
+  var VALIDADE_MS = 7 * 24 * 60 * 60 * 1e3;
+  function anotarTeclaPerdida(tecla) {
+    try {
+      localStorage.setItem(CHAVE, JSON.stringify({ tecla, ts: Date.now() }));
+    } catch (_) {
+    }
+  }
+  function esquecerTeclaPerdida() {
+    try {
+      localStorage.removeItem(CHAVE);
+    } catch (_) {
+    }
+  }
+  function teclaPerdida() {
+    try {
+      const r = JSON.parse(localStorage.getItem(CHAVE));
+      return r && Date.now() - r.ts < VALIDADE_MS ? r.tecla : null;
+    } catch (_) {
+      return null;
+    }
+  }
+  function eventosAlterados() {
+    const funcoes = [EventTarget.prototype.addEventListener, Event.prototype.preventDefault, Event.prototype.stopPropagation, Event.prototype.stopImmediatePropagation];
+    if (funcoes.some((f) => !/\[native code\]/.test(Function.prototype.toString.call(f)))) return true;
+    const alvo = document.createElement("span");
+    alvo.hidden = true;
+    document.body.appendChild(alvo);
+    let chegaram = 0;
+    alvo.addEventListener("keydown", (ev) => {
+      if (!ev.defaultPrevented) chegaram++;
+    });
+    alvo.addEventListener("click", (ev) => {
+      if (!ev.defaultPrevented) chegaram++;
+    });
+    alvo.dispatchEvent(new KeyboardEvent("keydown", { key: "F12", code: "F12", bubbles: true, cancelable: true }));
+    alvo.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    alvo.remove();
+    return chegaram < 2;
   }
 
   // js/src/diagnostico.js
@@ -247,12 +360,56 @@
     if (publicada.build === BUILD) return { titulo: "Versão do app", nivel: "verde", frase: `${minha}: é a mais nova.` };
     return { titulo: "Versão do app", nivel: "vermelho", frase: `${minha}, mas já existe a ${publicada.versao}. Feche o app e abra de novo com internet para atualizar.` };
   }
+  function conferirTeclas() {
+    const titulo = "Teclas e cliques do app";
+    const perdida = teclaPerdida();
+    if (eventosAlterados()) return { titulo, nivel: "amarelo", frase: AVISO_EXTENSAO };
+    if (perdida) return { titulo, nivel: "amarelo", frase: `${perdida.includes(",") ? `As teclas ${perdida} não chegaram` : `A tecla ${perdida} não chegou`} ao app. ${AVISO_EXTENSAO} Em notebook, tente também segurar a tecla Fn junto.` };
+    return { titulo, nivel: "verde", frase: 'Nada atrapalhando. Se uma tecla não responder, toque em "Testar teclas".' };
+  }
+  function esperarTecla(tecla, ms = 7e3) {
+    return new Promise((resolve) => {
+      const fim = (chegou) => {
+        clearTimeout(prazo);
+        window.removeEventListener("keydown", ouvir, true);
+        resolve(chegou);
+      };
+      const ouvir = (ev) => {
+        if (ev.key === tecla) {
+          ev.preventDefault();
+          fim(true);
+        }
+      };
+      const prazo = setTimeout(() => fim(false), ms);
+      window.addEventListener("keydown", ouvir, true);
+    });
+  }
+  var testando = false;
+  async function testarTeclas() {
+    if (testando) return;
+    testando = true;
+    const saida = $("testeTeclas");
+    const faltaram = [];
+    for (const tecla of TECLAS_DO_APP) {
+      saida.textContent = `Aperte a tecla ${tecla} agora…`;
+      if (!await esperarTecla(tecla)) faltaram.push(tecla);
+    }
+    if (faltaram.length) {
+      anotarTeclaPerdida(faltaram.join(", "));
+      saida.textContent = `Não chegou ao app: ${faltaram.join(", ")}.`;
+    } else {
+      esquecerTeclaPerdida();
+      saida.textContent = "F2, F8 e F12 chegaram ao app.";
+    }
+    testando = false;
+    await conferir();
+  }
   async function conferir() {
     $("resumoDiagnostico").textContent = "Conferindo…";
     if (nuvem) await nuvem.pronto.catch(() => {
     });
     const internet = await conferirInternet();
-    const itens = [internet, conferirNuvem(), conferirLigacao(), await conferirLista(), conferirEnvio(), conferirVersao(internet.versaoPublicada)];
+    const itens = [internet, conferirNuvem(), conferirLigacao(), await conferirLista(), conferirEnvio(), conferirVersao(internet.versaoPublicada), conferirTeclas()];
     const pior = itens.some((i) => i.nivel === "vermelho") ? "vermelho" : itens.some((i) => i.nivel === "amarelo") ? "amarelo" : "verde";
     const resumo = $("resumoDiagnostico");
     resumo.className = `resumo-semaforo ${pior}`;
@@ -264,6 +421,7 @@
     </div>`).join("");
   }
   $("btnConferir").addEventListener("click", conferir);
+  $("btnTestarTeclas").addEventListener("click", testarTeclas);
   ["bip:nuvem", "bip:base"].forEach((e) => window.addEventListener(e, () => setTimeout(conferir, 300)));
   window.addEventListener("online", conferir);
   window.addEventListener("offline", conferir);

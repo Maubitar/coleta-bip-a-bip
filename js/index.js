@@ -17,13 +17,76 @@
     return [];
   }
 
+  // js/src/vendas.js
+  function vendasAtivas(registros) {
+    const desfeitos = new Set(registros.filter((r) => r.tipo === "desfazer").map((r) => r.revertsId));
+    return registros.filter((r) => r.tipo === "venda" && !desfeitos.has(r.id));
+  }
+
+  // js/src/avisoBanco.js
+  var PRAZO_MS = 8e3;
+  var AVISO_DEMORA = "O banco de dados deste computador está demorando. Feche as outras abas do app e toque em Tentar de novo.";
+  var AVISO_PRESO = "Outra aba ou janela do app está segurando o banco de dados. Feche as outras abas do app e toque em Tentar de novo.";
+  var demoradas = 0;
+  var preso = false;
+  function mostrar(texto) {
+    if (typeof document === "undefined" || !document.body) return;
+    let caixa = document.getElementById("avisoBanco");
+    if (!caixa) {
+      caixa = document.createElement("div");
+      caixa.id = "avisoBanco";
+      caixa.className = "aviso-base erro aviso-banco";
+      caixa.setAttribute("role", "alert");
+      const frase = document.createElement("p");
+      const botao = document.createElement("button");
+      botao.className = "danger";
+      botao.textContent = "Tentar de novo";
+      botao.addEventListener("click", () => window.location.reload());
+      caixa.append(frase, botao);
+      document.body.appendChild(caixa);
+    }
+    caixa.querySelector("p").textContent = texto;
+  }
+  function esconder() {
+    if (typeof document === "undefined" || preso || demoradas > 0) return;
+    const caixa = document.getElementById("avisoBanco");
+    if (caixa) caixa.remove();
+  }
+  function avisarBancoPreso() {
+    preso = true;
+    console.warn("banco: outra aba está segurando o banco de dados");
+    mostrar(AVISO_PRESO);
+  }
+  function bancoLiberado() {
+    preso = false;
+    esconder();
+  }
+  function comAvisoDeDemora(promessa, ms = PRAZO_MS) {
+    let avisou = false;
+    const prazo = setTimeout(() => {
+      avisou = true;
+      demoradas++;
+      console.warn("banco: sem resposta há mais de " + ms / 1e3 + " s");
+      if (!preso) mostrar(AVISO_DEMORA);
+    }, ms);
+    const terminou = () => {
+      clearTimeout(prazo);
+      if (avisou) {
+        demoradas--;
+        esconder();
+      }
+    };
+    promessa.then(terminou, terminou);
+    return promessa;
+  }
+
   // js/src/db.js
   var DB_NAME = "bipabip_db";
   var DB_VERSION = 3;
   var _dbPromise = null;
   function abrirDB() {
     if (_dbPromise) return _dbPromise;
-    _dbPromise = new Promise((resolve, reject) => {
+    _dbPromise = comAvisoDeDemora(new Promise((resolve, reject) => {
       const req = indexedDB.open(DB_NAME, DB_VERSION);
       req.onupgradeneeded = (ev) => {
         const db = req.result;
@@ -57,14 +120,26 @@
           s.createIndex("chave", "chave", { unique: false });
         }
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
-      req.onblocked = () => reject(new Error("Upgrade do banco bloqueado por outra aba aberta."));
-    });
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onversionchange = () => {
+          db.close();
+          _dbPromise = null;
+          avisarBancoPreso();
+        };
+        bancoLiberado();
+        resolve(db);
+      };
+      req.onerror = () => {
+        _dbPromise = null;
+        reject(req.error);
+      };
+      req.onblocked = () => avisarBancoPreso();
+    }));
     return _dbPromise;
   }
   function tx(db, stores, modo, executor) {
-    return new Promise((resolve, reject) => {
+    return comAvisoDeDemora(new Promise((resolve, reject) => {
       const t = db.transaction(stores, modo);
       let resultado;
       t.oncomplete = () => resolve(resultado);
@@ -79,7 +154,10 @@
         }
         reject(e);
       });
-    });
+    }));
+  }
+  function avisar(evento = "bip:mudou") {
+    if (typeof window !== "undefined") window.dispatchEvent(new Event(evento));
   }
   function reqProm(request) {
     return new Promise((resolve, reject) => {
@@ -146,6 +224,25 @@
     const db = await abrirDB();
     return tx(db, ["produtos", "correcoes"], "readonly", (t) => resolverEan(t, ean));
   }
+  async function atualizarSessao(id, patch) {
+    const db = await abrirDB();
+    const atualizada = await tx(db, ["sessoes"], "readwrite", async (t) => {
+      const store = t.objectStore("sessoes");
+      const atual = await reqProm(store.get(id));
+      if (!atual) throw new Error("Sessão não encontrada: " + id);
+      const nova = { ...atual, ...patch };
+      store.put(nova);
+      return nova;
+    });
+    avisar();
+    return atualizada;
+  }
+  async function obterSessao(id) {
+    const db = await abrirDB();
+    return tx(db, ["sessoes"], "readonly", async (t) => {
+      return await reqProm(t.objectStore("sessoes").get(id));
+    });
+  }
   async function listarSessoes({ maquina: maquina2 = null, status = null } = {}) {
     const db = await abrirDB();
     return tx(db, ["sessoes"], "readonly", async (t) => {
@@ -153,13 +250,46 @@
       return todas.filter((s) => (maquina2 ? s.maquina === maquina2 : true) && (status ? s.status === status : true));
     });
   }
+  async function obterItensSessao(sessaoId) {
+    const db = await abrirDB();
+    return tx(db, ["itens"], "readonly", async (t) => {
+      const idx = t.objectStore("itens").index("sessaoId");
+      return await reqProm(idx.getAll(IDBKeyRange.only(sessaoId)));
+    });
+  }
+  async function obterVendasSessao(sessaoId) {
+    const db = await abrirDB();
+    return tx(db, ["vendas"], "readonly", async (t) => {
+      const todos = await reqProm(t.objectStore("vendas").index("sessaoId").getAll(IDBKeyRange.only(sessaoId)));
+      return todos.sort((a, b) => a.id - b.id);
+    });
+  }
+  async function obterLogSessao(sessaoId) {
+    const db = await abrirDB();
+    return tx(db, ["log"], "readonly", async (t) => {
+      const idx = t.objectStore("log").index("sessaoId");
+      const registros = await reqProm(idx.getAll(IDBKeyRange.only(sessaoId)));
+      registros.sort((a, b) => a.id - b.id);
+      return registros;
+    });
+  }
 
   // js/src/util.js
+  function agoraISO() {
+    return (/* @__PURE__ */ new Date()).toISOString();
+  }
+  function carimboArquivo(data = /* @__PURE__ */ new Date()) {
+    const p = (n) => String(n).padStart(2, "0");
+    return data.getFullYear().toString() + p(data.getMonth() + 1) + p(data.getDate()) + "_" + p(data.getHours()) + p(data.getMinutes()) + p(data.getSeconds());
+  }
   function formatarDataHora(iso) {
     if (!iso) return "—";
     const d = new Date(iso);
     const p = (n) => String(n).padStart(2, "0");
     return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  }
+  function limparParaArquivo(texto) {
+    return String(texto || "SEM_NOME").normalize("NFD").replace(/[\u0300-\u036F]/g, "").replace(/[^a-zA-Z0-9]+/g, "_").replace(/^_+|_+$/g, "").toUpperCase() || "SEM_NOME";
   }
   var CHAVE_DISPOSITIVO = "bipabip_maquina_id";
   function nomeDispositivoPadrao() {
@@ -225,8 +355,8 @@
   }
 
   // js/src/versao.js
-  var VERSAO = "3.3.2";
-  var BUILD = "806dadf";
+  var VERSAO = "3.3.3";
+  var BUILD = "651f18f";
 
   // js/src/marca.js
   function colocar(seletor, arquivo) {
@@ -651,6 +781,273 @@
     }
   }
 
+  // js/src/csv.js
+  function paraCampoCSV(valor) {
+    const s = valor === null || valor === void 0 ? "" : String(valor);
+    if (/[",\n\r;]/.test(s)) {
+      return '"' + s.replace(/"/g, '""') + '"';
+    }
+    return s;
+  }
+  function gerarCSV(colunas, linhas) {
+    const cabecalho = colunas.join(",");
+    const corpo = linhas.map((linha) => colunas.map((c) => paraCampoCSV(linha[c])).join(",")).join("\r\n");
+    return cabecalho + "\r\n" + corpo + (corpo ? "\r\n" : "");
+  }
+
+  // js/src/zip.js
+  var enc = new TextEncoder();
+  function crc32(bytes) {
+    let c = ~0;
+    for (let i = 0; i < bytes.length; i++) {
+      c ^= bytes[i];
+      for (let k = 0; k < 8; k++) c = c >>> 1 ^ 3988292384 & -(c & 1);
+    }
+    return ~c >>> 0;
+  }
+  function u16(n) {
+    return new Uint8Array([n & 255, n >>> 8 & 255]);
+  }
+  function u32(n) {
+    return new Uint8Array([n & 255, n >>> 8 & 255, n >>> 16 & 255, n >>> 24 & 255]);
+  }
+  function concatU8(arrays) {
+    const total = arrays.reduce((s, a) => s + a.length, 0);
+    const out = new Uint8Array(total);
+    let o = 0;
+    for (const a of arrays) {
+      out.set(a, o);
+      o += a.length;
+    }
+    return out;
+  }
+  function dosDateTime(d = /* @__PURE__ */ new Date()) {
+    const time = (d.getHours() & 31) << 11 | (d.getMinutes() & 63) << 5 | d.getSeconds() >> 1 & 31;
+    const date = (d.getFullYear() - 1980 & 127) << 9 | (d.getMonth() + 1 & 15) << 5 | d.getDate() & 31;
+    return { time, date };
+  }
+  function criarZip(arquivos) {
+    const { time, date } = dosDateTime();
+    const localParts = [];
+    const centralParts = [];
+    let offset = 0;
+    for (const arq of arquivos) {
+      const nameBytes = enc.encode(arq.nome);
+      const dataBytes = enc.encode(arq.conteudo);
+      const crc = crc32(dataBytes);
+      const local = concatU8([
+        u32(67324752),
+        u16(20),
+        u16(2048),
+        u16(0),
+        u16(time),
+        u16(date),
+        u32(crc),
+        u32(dataBytes.length),
+        u32(dataBytes.length),
+        u16(nameBytes.length),
+        u16(0),
+        nameBytes
+      ]);
+      localParts.push(local, dataBytes);
+      const central = concatU8([
+        u32(33639248),
+        u16(20),
+        u16(20),
+        u16(2048),
+        u16(0),
+        u16(time),
+        u16(date),
+        u32(crc),
+        u32(dataBytes.length),
+        u32(dataBytes.length),
+        u16(nameBytes.length),
+        u16(0),
+        u16(0),
+        u16(0),
+        u16(0),
+        u32(0),
+        u32(offset),
+        nameBytes
+      ]);
+      centralParts.push(central);
+      offset += local.length + dataBytes.length;
+    }
+    const cdOffset = offset;
+    const cdBytes = concatU8(centralParts);
+    const eocd = concatU8([
+      u32(101010256),
+      u16(0),
+      u16(0),
+      u16(arquivos.length),
+      u16(arquivos.length),
+      u32(cdBytes.length),
+      u32(cdOffset),
+      u16(0)
+    ]);
+    return new Blob([...localParts, cdBytes, eocd], { type: "application/zip" });
+  }
+
+  // js/src/exportarSessao.js
+  function nomeBaseSessao(sessao) {
+    return `SESSAO_${limparParaArquivo(sessao.setor)}_${limparParaArquivo(sessao.operador)}_${carimboArquivo(new Date(sessao.fim || sessao.inicio))}`;
+  }
+  async function exportarArquivosSessao(sessao) {
+    const itens = (await obterItensSessao(sessao.id)).filter((i) => i.qtd !== 0);
+    const skus = itens.filter((i) => !String(i.chave).startsWith("DESCONHECIDO:"));
+    const desconhecidos = itens.filter((i) => String(i.chave).startsWith("DESCONHECIDO:"));
+    const log = await obterLogSessao(sessao.id);
+    const base = nomeBaseSessao(sessao);
+    const csvSessao = gerarCSV(
+      ["sku", "qtd", "setor", "operador", "dispositivo", "inicio", "fim", "sessao_id"],
+      skus.map((i) => ({
+        sku: i.sku,
+        qtd: i.qtd,
+        setor: sessao.setor,
+        operador: sessao.operador,
+        dispositivo: sessao.maquina,
+        inicio: sessao.inicio,
+        fim: sessao.fim,
+        sessao_id: sessao.id
+      }))
+    );
+    const csvLog = gerarCSV(
+      ["ts", "sku_ou_desconhecido", "delta", "origem", "setor", "operador", "dispositivo", "sessao_id", "observacao"],
+      log.map((r) => ({ ts: r.ts, sku_ou_desconhecido: r.chave || "", delta: r.delta, origem: r.origem, setor: r.setor, operador: r.operador, dispositivo: r.maquina, sessao_id: sessao.id, observacao: r.viaVariacao ? "achado pela variacao do zero a esquerda" : "" }))
+    );
+    const csvDesconhecidos = gerarCSV(
+      ["ean", "qtd"],
+      desconhecidos.map((i) => ({ ean: i.ean, qtd: i.qtd }))
+    );
+    const arquivos = [
+      { nome: `${base}_sessao.csv`, conteudo: csvSessao },
+      { nome: `${base}_log.csv`, conteudo: csvLog },
+      { nome: `${base}_desconhecidos.csv`, conteudo: csvDesconhecidos }
+    ];
+    const vendas = vendasAtivas(await obterVendasSessao(sessao.id));
+    if (vendas.length) {
+      arquivos.push({
+        nome: `${base}_vendas.csv`,
+        conteudo: gerarCSV(
+          ["ts", "sku_ou_desconhecido", "qtd", "cupom", "setor", "operador", "dispositivo", "sessao_id"],
+          vendas.map((v) => ({ ts: new Date(v.ts).toISOString(), sku_ou_desconhecido: v.chave, qtd: v.qtd, cupom: v.cupom || "", setor: sessao.setor, operador: sessao.operador, dispositivo: sessao.maquina, sessao_id: sessao.id }))
+        )
+      });
+    }
+    const zip = criarZip(arquivos);
+    baixarArquivoBlob(`${base}.zip`, zip);
+  }
+  function baixarArquivoBlob(nome, blob) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = nome;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1e4);
+  }
+
+  // js/src/toque.js
+  var ESPERA_CLIQUE_MS = 250;
+  function aoAcionar(seletor, acao) {
+    let apertado = null;
+    let reserva = null;
+    const alvo = (ev) => ev.target instanceof Element ? ev.target.closest(seletor) : null;
+    window.addEventListener("pointerdown", (ev) => {
+      apertado = ev.button === 0 ? alvo(ev) : null;
+    }, true);
+    window.addEventListener("pointerup", (ev) => {
+      const el = alvo(ev);
+      if (!el || el !== apertado || el.disabled) return;
+      apertado = null;
+      reserva = setTimeout(() => {
+        reserva = null;
+        if (!el.isConnected) return;
+        console.warn("toque: o clique não chegou ao app; seguindo pelo botão do mouse");
+        acao(el);
+      }, ESPERA_CLIQUE_MS);
+    }, true);
+    window.addEventListener("click", (ev) => {
+      const el = alvo(ev);
+      if (!el || el.disabled) return;
+      clearTimeout(reserva);
+      reserva = null;
+      acao(el);
+    }, true);
+  }
+
+  // js/src/finalizarSessao.js
+  async function marcarSessaoFinalizada(id) {
+    const fim = agoraISO();
+    await atualizarSessao(id, { status: "finalizada", fim });
+    console.log("finalizar: sessão marcada como finalizada");
+    return fim;
+  }
+  var fecharAtual = null;
+  var ouvindo = false;
+  function perguntar(html, aoAbrir) {
+    if (!ouvindo) {
+      ouvindo = true;
+      aoAcionar(".modal-final [data-acao]", (el) => {
+        if (fecharAtual) fecharAtual(el.getAttribute("data-acao"));
+      });
+    }
+    return abrirModal(`<div class="modal-final">${html}</div>`, {
+      onAbrir(overlay, fechar) {
+        fecharAtual = fechar;
+        if (aoAbrir) aoAbrir(fechar);
+      }
+    });
+  }
+  async function finalizarPelaLista(id) {
+    try {
+      const sessao = await obterSessao(id);
+      if (!sessao) {
+        toast("Sessão não encontrada.", "erro");
+        return false;
+      }
+      if (sessao.status === "finalizada") {
+        toast("Esta sessão já foi finalizada.", "aviso");
+        return true;
+      }
+      const resposta = await perguntar(`
+      <h3>Finalizar a contagem de ${escapar(sessao.setor)} — ${escapar(sessao.operador)}?</h3>
+      <p>Depois disso ela vira somente leitura.</p>
+      <div class="row">
+        <button data-acao="nao" class="ghost">Cancelar</button>
+        <button data-acao="sim" class="danger">Finalizar</button>
+      </div>
+    `);
+      if (resposta !== "sim") return false;
+      sessao.fim = await marcarSessaoFinalizada(id);
+      sessao.status = "finalizada";
+      const nuvem2 = window.BipNuvem;
+      if (nuvem2 && nuvem2.pronto) await Promise.race([nuvem2.pronto, new Promise((r) => setTimeout(r, 3e3))]);
+      let texto;
+      if (nuvem2 && nuvem2.situacao.aparelho) {
+        const enviado = await nuvem2.aguardarEnvio(id);
+        texto = enviado ? "Contagem enviada ao painel do gestor. Não precisa fazer mais nada." : "Sem internet agora. A contagem está salva e será enviada sozinha quando a conexão voltar (deixe o app aberto).";
+      } else {
+        await exportarArquivosSessao(sessao);
+        texto = "O arquivo .zip desta sessão foi baixado. Envie para o computador do gestor.";
+      }
+      await perguntar(`
+      <div class="aviso-base ok aviso-grande" role="status">Sessão finalizada. ${texto}</div>
+      <div class="row"><button data-acao="ok" class="primary">OK</button></div>
+    `);
+      return true;
+    } catch (erro) {
+      console.error("finalizar:", erro);
+      await perguntar(`
+      <div class="aviso-base erro aviso-grande" role="alert">Deu um erro ao finalizar. A contagem está salva neste computador.</div>
+      <p class="detalhe-tecnico">Detalhe técnico: ${escapar(erro && erro.message || erro)}</p>
+      <div class="row"><button data-acao="ok" class="ghost">Fechar</button></div>
+    `);
+      return false;
+    }
+  }
+
   // js/src/index.js
   var maquina = nomeDispositivoPadrao();
   document.getElementById("infoDispositivo").textContent = `Dispositivo: ${maquina}`;
@@ -695,6 +1092,9 @@
       }
     });
   }
+  aoAcionar("[data-finalizar]", async (el) => {
+    if (await finalizarPelaLista(el.getAttribute("data-finalizar"))) await desenharSessoesAbertas();
+  });
   document.getElementById("btnCorrigirGerente").addEventListener("click", (ev) => {
     ev.preventDefault();
     corrigirCodigoGerente();
@@ -706,12 +1106,18 @@
       document.getElementById("cardLembreteBackup").classList.remove("hidden");
     }
     await renderizarStatusBase([document.getElementById("statusBase")]);
+    await desenharSessoesAbertas();
+  })();
+  async function desenharSessoesAbertas() {
     const abertas = await listarSessoes({ maquina, status: "aberta" });
     const pausadas = await listarSessoes({ maquina, status: "pausada" });
     const emAndamento = [...abertas, ...pausadas];
     const div = document.getElementById("statusSessoesAbertas");
-    if (emAndamento.length > 0) {
-      div.innerHTML = '<p style="margin-top:0.8em">Sessões em andamento neste dispositivo:</p>' + emAndamento.map((s) => `<div>• <b>${s.setor}</b> — ${s.operador} (iniciada em ${formatarDataHora(s.inicio)}) <a href="coleta.html?sessao=${s.id}">continuar</a></div>`).join("");
+    if (emAndamento.length === 0) {
+      div.innerHTML = "";
+      return;
     }
-  })();
+    div.innerHTML = '<p style="margin-top:0.8em">Sessões em andamento neste dispositivo:</p>' + emAndamento.map((s) => `<div class="sessao-aberta"><span><b>${escapar(s.setor)}</b> — ${escapar(s.operador)} (iniciada em ${formatarDataHora(s.inicio)})</span>
+      <span class="sessao-botoes"><a href="coleta.html?sessao=${escapar(s.id)}" class="btn ghost">Continuar</a><button data-finalizar="${escapar(s.id)}" class="danger">Finalizar</button></span></div>`).join("");
+  }
 })();

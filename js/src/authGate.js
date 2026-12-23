@@ -2,6 +2,7 @@
 // Assume os mesmos IDs de elementos em ambas as páginas: view-login, inputSenha,
 // inputSenhaConfirmar, campoConfirmarSenha, loginInstrucao, lblSenha, loginErro, btnEntrar.
 import { senhaGerenteConfigurada, definirSenhaGerente, verificarSenhaGerente } from './auth.js';
+import { aoAcionar } from './toque.js';
 
 export function montarGateSenha({ viewLoginId = 'view-login', onLiberado }) {
   const viewLogin = document.getElementById(viewLoginId);
@@ -55,7 +56,7 @@ export function montarGateSenha({ viewLoginId = 'view-login', onLiberado }) {
     inputSenha.focus();
   }
 
-  btnEntrar.addEventListener('click', tentarEntrar);
+  aoAcionar('#btnEntrar', tentarEntrar);
   inputSenha.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && campoConfirmarSenha.classList.contains('hidden')) tentarEntrar(); });
   inputSenhaConfirmar.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') tentarEntrar(); });
 

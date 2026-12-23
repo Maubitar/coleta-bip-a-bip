@@ -4,6 +4,8 @@ import { textoVersao } from './swRegistro.js';
 import { nomeDispositivoPadrao, formatarDataHora, escapar as esc } from './util.js';
 import { ligarComputador } from './parearTela.js';
 import { corrigirCodigoGerente } from './corrigirGerente.js';
+import { finalizarPelaLista } from './finalizarSessao.js';
+import { aoAcionar } from './toque.js';
 
 const maquina = nomeDispositivoPadrao();
 document.getElementById('infoDispositivo').textContent = `Dispositivo: ${maquina}`;
@@ -48,6 +50,8 @@ if (nuvem) {
   });
 }
 
+aoAcionar('[data-finalizar]', async (el) => { if (await finalizarPelaLista(el.getAttribute('data-finalizar'))) await desenharSessoesAbertas(); });
+
 document.getElementById('btnCorrigirGerente').addEventListener('click', (ev) => { ev.preventDefault(); corrigirCodigoGerente(); });
 
 (async () => {
@@ -59,12 +63,16 @@ document.getElementById('btnCorrigirGerente').addEventListener('click', (ev) => 
 
   await renderizarStatusBase([document.getElementById('statusBase')]);
 
+  await desenharSessoesAbertas();
+})();
+
+async function desenharSessoesAbertas() {
   const abertas = await listarSessoes({ maquina, status: 'aberta' });
   const pausadas = await listarSessoes({ maquina, status: 'pausada' });
   const emAndamento = [...abertas, ...pausadas];
   const div = document.getElementById('statusSessoesAbertas');
-  if (emAndamento.length > 0) {
-    div.innerHTML = '<p style="margin-top:0.8em">Sessões em andamento neste dispositivo:</p>' +
-      emAndamento.map(s => `<div>• <b>${s.setor}</b> — ${s.operador} (iniciada em ${formatarDataHora(s.inicio)}) <a href="coleta.html?sessao=${s.id}">continuar</a></div>`).join('');
-  }
-})();
+  if (emAndamento.length === 0) { div.innerHTML = ''; return; }
+  div.innerHTML = '<p style="margin-top:0.8em">Sessões em andamento neste dispositivo:</p>' +
+    emAndamento.map(s => `<div class="sessao-aberta"><span><b>${esc(s.setor)}</b> — ${esc(s.operador)} (iniciada em ${formatarDataHora(s.inicio)})</span>
+      <span class="sessao-botoes"><a href="coleta.html?sessao=${esc(s.id)}" class="btn ghost">Continuar</a><button data-finalizar="${esc(s.id)}" class="danger">Finalizar</button></span></div>`).join('');
+}

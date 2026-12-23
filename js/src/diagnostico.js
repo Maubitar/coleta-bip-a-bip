@@ -3,6 +3,7 @@ import './swRegistro.js';
 import { contarProdutos, getConfig } from './db.js';
 import { VERSAO, BUILD } from './versao.js';
 import { escapar as esc } from './util.js';
+import { TECLAS_DO_APP, AVISO_EXTENSAO, eventosAlterados, teclaPerdida, anotarTeclaPerdida, esquecerTeclaPerdida } from './teclas.js';
 import { URL_PUBLICADA } from './swRegistro.js';
 
 const $ = (id) => document.getElementById(id);
@@ -65,11 +66,49 @@ function conferirVersao(publicada) {
   return { titulo: 'Versão do app', nivel: 'vermelho', frase: `${minha}, mas já existe a ${publicada.versao}. Feche o app e abra de novo com internet para atualizar.` };
 }
 
+function conferirTeclas() {
+  const titulo = 'Teclas e cliques do app';
+  const perdida = teclaPerdida();
+  if (eventosAlterados()) return { titulo, nivel: 'amarelo', frase: AVISO_EXTENSAO };
+  if (perdida) return { titulo, nivel: 'amarelo', frase: `${perdida.includes(',') ? `As teclas ${perdida} não chegaram` : `A tecla ${perdida} não chegou`} ao app. ${AVISO_EXTENSAO} Em notebook, tente também segurar a tecla Fn junto.` };
+  return { titulo, nivel: 'verde', frase: 'Nada atrapalhando. Se uma tecla não responder, toque em "Testar teclas".' };
+}
+
+// Pede uma tecla de cada vez e confere se chegou.
+function esperarTecla(tecla, ms = 7000) {
+  return new Promise((resolve) => {
+    const fim = (chegou) => { clearTimeout(prazo); window.removeEventListener('keydown', ouvir, true); resolve(chegou); };
+    const ouvir = (ev) => { if (ev.key === tecla) { ev.preventDefault(); fim(true); } };
+    const prazo = setTimeout(() => fim(false), ms);
+    window.addEventListener('keydown', ouvir, true);
+  });
+}
+let testando = false;
+async function testarTeclas() {
+  if (testando) return;
+  testando = true;
+  const saida = $('testeTeclas');
+  const faltaram = [];
+  for (const tecla of TECLAS_DO_APP) {
+    saida.textContent = `Aperte a tecla ${tecla} agora…`;
+    if (!(await esperarTecla(tecla))) faltaram.push(tecla);
+  }
+  if (faltaram.length) {
+    anotarTeclaPerdida(faltaram.join(', '));
+    saida.textContent = `Não chegou ao app: ${faltaram.join(', ')}.`;
+  } else {
+    esquecerTeclaPerdida();
+    saida.textContent = 'F2, F8 e F12 chegaram ao app.';
+  }
+  testando = false;
+  await conferir();
+}
+
 async function conferir() {
   $('resumoDiagnostico').textContent = 'Conferindo…';
   if (nuvem) await nuvem.pronto.catch(() => {});
   const internet = await conferirInternet();
-  const itens = [internet, conferirNuvem(), conferirLigacao(), await conferirLista(), conferirEnvio(), conferirVersao(internet.versaoPublicada)];
+  const itens = [internet, conferirNuvem(), conferirLigacao(), await conferirLista(), conferirEnvio(), conferirVersao(internet.versaoPublicada), conferirTeclas()];
   const pior = itens.some((i) => i.nivel === 'vermelho') ? 'vermelho' : itens.some((i) => i.nivel === 'amarelo') ? 'amarelo' : 'verde';
   const resumo = $('resumoDiagnostico');
   resumo.className = `resumo-semaforo ${pior}`;
@@ -82,6 +121,7 @@ async function conferir() {
 }
 
 $('btnConferir').addEventListener('click', conferir);
+$('btnTestarTeclas').addEventListener('click', testarTeclas);
 ['bip:nuvem', 'bip:base'].forEach((e) => window.addEventListener(e, () => setTimeout(conferir, 300)));
 window.addEventListener('online', conferir);
 window.addEventListener('offline', conferir);

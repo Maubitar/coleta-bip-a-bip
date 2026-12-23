@@ -13,6 +13,14 @@ Endereço: https://maubitar.github.io/coleta-bip-a-bip/
 
 Se a nuvem estiver fora do ar, o app continua funcionando pelo plano B.
 
+## Correção 3.3.3 — "Finalizar sessão" sem efeito em notebook
+
+- **Causa do botão:** ao clicar, o campo de leitura retomava o foco e rolava a tela antes de o mouse soltar; o botão saía de debaixo do ponteiro e o clique se perdia. Só acontece em tela baixa, onde o botão fica fora da primeira dobra. Agora o foco volta sem rolar.
+- **Botão "Finalizar" nas listas** (tela inicial, Coleta e Histórico): não depende da tela de contagem nem do F12.
+- **Nunca fica mudo:** resumo em mais de 3 s mostra aviso com "Esperar" e "Finalizar mesmo assim"; banco preso por outra aba mostra aviso vermelho.
+- **"Está tudo certo?"** ganhou o item "Teclas e cliques do app" e o botão "Testar teclas".
+- **Voltar atrás:** tag `v3.3.2-estavel`. Não muda as regras do Firestore nem o formato do envio.
+
 ## Correção 3.3.2
 
 - **Tocar num item da lista** respondia "Esse item não está mais na contagem" quando o SKU estava gravado como número (base antiga). Corrigido: abre o quadro para ajustar ou excluir. Item sem SKU mostra o motivo. Para voltar: etiqueta `v3.3.1-estavel`.
