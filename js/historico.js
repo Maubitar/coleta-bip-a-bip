@@ -1,7 +1,7 @@
 // Gerado automaticamente a partir de js/src/historico.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "651f18f";
+  var BUILD = "d7b4acf";
 
   // js/src/marca.js
   function colocar(seletor, arquivo) {
@@ -704,6 +704,14 @@
   }
 
   // js/src/finalizarSessao.js
+  var PRAZO_POS_MS = 1e4;
+  var SEM_RESPOSTA = /* @__PURE__ */ Symbol("sem resposta");
+  function comPrazo(promessa, ms = PRAZO_POS_MS) {
+    let prazo;
+    return Promise.race([promessa, new Promise((r) => {
+      prazo = setTimeout(r, ms, SEM_RESPOSTA);
+    })]).finally(() => clearTimeout(prazo));
+  }
   async function marcarSessaoFinalizada(id) {
     const fim = agoraISO();
     await atualizarSessao(id, { status: "finalizada", fim });
@@ -752,11 +760,10 @@
       if (nuvem && nuvem.pronto) await Promise.race([nuvem.pronto, new Promise((r) => setTimeout(r, 3e3))]);
       let texto;
       if (nuvem && nuvem.situacao.aparelho) {
-        const enviado = await nuvem.aguardarEnvio(id);
-        texto = enviado ? "Contagem enviada ao painel do gestor. Não precisa fazer mais nada." : "Sem internet agora. A contagem está salva e será enviada sozinha quando a conexão voltar (deixe o app aberto).";
+        const enviado = await comPrazo(nuvem.aguardarEnvio(id));
+        texto = enviado === true ? "Contagem enviada ao painel do gestor. Não precisa fazer mais nada." : enviado === SEM_RESPOSTA ? "O envio ao gestor ficou pendente: o banco deste computador não respondeu a tempo. A contagem está salva; deixe o app aberto." : "Sem internet agora. A contagem está salva e será enviada sozinha quando a conexão voltar (deixe o app aberto).";
       } else {
-        await exportarArquivosSessao(sessao);
-        texto = "O arquivo .zip desta sessão foi baixado. Envie para o computador do gestor.";
+        texto = await comPrazo(exportarArquivosSessao(sessao)) === SEM_RESPOSTA ? "Não consegui gerar o arquivo .zip agora. A contagem está salva; baixe depois no Histórico." : "O arquivo .zip desta sessão foi baixado. Envie para o computador do gestor.";
       }
       await perguntar(`
       <div class="aviso-base ok aviso-grande" role="status">Sessão finalizada. ${texto}</div>

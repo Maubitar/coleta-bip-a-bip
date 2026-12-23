@@ -17,7 +17,7 @@ import { ajustarItem } from './ajustes.js';
 import { criarResolvedor } from './reconhecer.js';
 import { corrigirCodigoGerente } from './corrigirGerente.js';
 import { chaveTexto } from './leitura.js';
-import { marcarSessaoFinalizada, finalizarPelaLista, perguntar } from './finalizarSessao.js';
+import { marcarSessaoFinalizada, finalizarPelaLista, perguntar, comPrazo, SEM_RESPOSTA } from './finalizarSessao.js';
 import { aoAcionar } from './toque.js';
 import { vigiarTeclas } from './teclas.js';
 
@@ -799,7 +799,13 @@ async function concluir() {
   mostrarView('concluido');
 
   if (!ligado) {
-    await exportarArquivosSessao(sessaoAtual);
+    titulo.textContent = 'Sessão finalizada';
+    texto.textContent = 'Gerando o arquivo…';
+    if ((await comPrazo(exportarArquivosSessao(sessaoAtual))) === SEM_RESPOSTA) {
+      texto.textContent = 'Não consegui gerar o arquivo .zip agora. A contagem está salva; baixe depois no Histórico.';
+      botao.textContent = 'Tentar baixar o .zip';
+      return;
+    }
     titulo.textContent = 'Sessão finalizada e exportada';
     texto.textContent = 'O arquivo .zip desta sessão foi baixado. Envie para o computador do gestor.';
     botao.textContent = 'Baixar o .zip de novo';
@@ -808,9 +814,11 @@ async function concluir() {
   titulo.textContent = 'Sessão finalizada';
   texto.textContent = 'Enviando para o painel do gestor…';
   botao.textContent = 'Baixar .zip (plano B, sem internet)';
-  const enviado = await nuvem.aguardarEnvio(sessaoAtual.id);
-  texto.textContent = enviado
+  const enviado = await comPrazo(nuvem.aguardarEnvio(sessaoAtual.id));
+  texto.textContent = enviado === true
     ? 'Contagem enviada ao painel do gestor. Não precisa fazer mais nada.'
+    : enviado === SEM_RESPOSTA
+    ? 'O envio ao gestor ficou pendente: o banco deste computador não respondeu a tempo. A contagem está salva; deixe o app aberto e avise o gestor.'
     : 'Sem internet agora. A contagem está salva e será enviada sozinha quando a conexão voltar (deixe o app aberto). Se não houver internet hoje, baixe o .zip e entregue ao gestor.';
 }
 document.getElementById('btnBaixarZip').addEventListener('click', () => exportarArquivosSessao(sessaoAtual));
