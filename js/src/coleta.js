@@ -6,7 +6,7 @@ import {
   obterTodosProdutos, listarCorrecoes,
   identificarVenda, registrarVenda, desfazerUltimaVenda, obterVendasSessao, vendasDaChave, contadoLocal,
 } from './db.js';
-import { uuid, agoraISO, formatarDataHora, nomeDispositivoPadrao, tocarBip, tocarAlerta, tocarVenda, distanciaEdicaoAteUm } from './util.js';
+import { uuid, agoraISO, formatarDataHora, nomeDispositivoPadrao, tocarBip, tocarAlerta, tocarVenda, distanciaEdicaoAteUm, escapar } from './util.js';
 import { codigoDoLink, ligarPeloLink } from './parearLink.js';
 import { limparCupom, lerQuantidadeVenda, vendasAtivas, aplicarVendas, ehDesconhecido, codigoDoDesconhecido } from './vendas.js';
 import { carregarConsolidadoAutomatico } from './fontes.js';
@@ -295,7 +295,7 @@ async function entrarNaSessao(sessaoId) {
   const ultimaLeituraValida = [...log].reverse().find((r) => r.origem === 'bip' || r.origem === 'manual');
   itemAtualChave = ultimaLeituraValida ? ultimaLeituraValida.chave : null;
 
-  const itens = await obterItensSessao(sessaoId);
+  const itens = itensEmTexto(await obterItensSessao(sessaoId));
   chavesComQtd = new Set(itens.filter((i) => i.qtd > 0).map((i) => i.chave));
   chavesDesconhecidas = new Set([...chavesComQtd].filter((c) => String(c).startsWith('DESCONHECIDO:')));
   chaveMarcada = null;
@@ -635,24 +635,85 @@ async function marcarPausa() {
 }
 document.getElementById('btnPausa').addEventListener('click', marcarPausa);
 
+// Itens de bases antigas podem ter sku ou ean em número, null ou ausentes. Para a tela viram
+// texto, só em memória: nada é regravado no banco e a chave do item não muda.
+const emTexto = (v) => String(v ?? '');
+const itensEmTexto = (itens) => itens.map((i) => ({ ...i, sku: emTexto(i.sku), ean: emTexto(i.ean), descricao: emTexto(i.descricao) }));
+
+// Botão "Finalizar" e F12. Se a tela de resumo der erro, avisa e deixa finalizar mesmo assim.
 async function irParaChecagem() {
+  try {
+    await montarChecagem();
+  } catch (erro) {
+    await avisarErroFinalizacao(erro);
+  }
+}
+
+async function montarChecagem() {
   if (sugestaoPendente) esconderSugestao();
-  const itens = (await obterItensSessao(sessaoAtual.id)).filter((i) => i.qtd !== 0);
-  const skus = itens.filter((i) => !String(i.chave).startsWith('DESCONHECIDO:')).sort((a, b) => a.sku.localeCompare(b.sku));
-  const todosDesconhecidos = itens.filter((i) => String(i.chave).startsWith('DESCONHECIDO:'));
+  const itens = itensEmTexto((await obterItensSessao(sessaoAtual.id)).filter((i) => i.qtd !== 0));
+  const skus = itens.filter((i) => !ehDesconhecido(i.chave)).sort((a, b) => String(a.sku ?? '').localeCompare(String(b.sku ?? '')));
+  const todosDesconhecidos = itens.filter((i) => ehDesconhecido(i.chave));
   const desconhecidos = todosDesconhecidos.filter((i) => !produtoReconhecido(i.chave)); // só os que continuam sem produto
 
   document.getElementById('chkTotalSkus').textContent = skus.length;
-  document.getElementById('chkTotalUnidades').textContent = skus.reduce((s, i) => s + i.qtd, 0);
+  document.getElementById('chkTotalUnidades').textContent = skus.reduce((s, i) => s + (Number(i.qtd) || 0), 0);
   document.getElementById('chkTotalDesconhecidos').textContent = desconhecidos.length;
 
-  document.getElementById('tabelaItens').innerHTML = skus.map((i) => `<tr><td>${i.sku}</td><td>${i.descricao || ''}</td><td>${i.qtd}</td></tr>`).join('') || '<tr><td colspan="3" style="color:var(--text-dim)">Nenhum item contado.</td></tr>';
+  document.getElementById('tabelaItens').innerHTML = skus.map((i) => `<tr><td>${escapar(i.sku || '(sem SKU)')}</td><td>${escapar(i.descricao)}</td><td>${escapar(i.qtd)}</td></tr>`).join('') || '<tr><td colspan="3" style="color:var(--text-dim)">Nenhum item contado.</td></tr>';
   document.getElementById('tabelaDesconhecidos').innerHTML = todosDesconhecidos.map((i) => {
     const r = produtoReconhecido(i.chave);
-    return `<tr><td>${i.ean}${r ? `<br><small style="color:var(--ok)">já reconhecido: ${String(r.descricao || r.sku).replace(/[<>&]/g, '')} (${r.sku})</small>` : ''}</td><td>${i.qtd}</td></tr>`;
+    return `<tr><td>${escapar(i.ean || codigoDoDesconhecido(i.chave))}${r ? `<br><small style="color:var(--ok)">já reconhecido: ${escapar(r.descricao || r.sku)} (${escapar(r.sku)})</small>` : ''}</td><td>${escapar(i.qtd)}</td></tr>`;
   }).join('') || '<tr><td colspan="2" style="color:var(--text-dim)">Nenhum desconhecido.</td></tr>';
 
   mostrarView('finalizacao');
+}
+
+let avisoFinalizacaoAberto = false;
+async function avisarErroFinalizacao(erro) {
+  console.error('finalizar:', erro);
+  if (avisoFinalizacaoAberto) return;
+  avisoFinalizacaoAberto = true;
+  const escolha = await abrirModal(`
+    <div class="aviso-base erro aviso-grande" role="alert">Deu um erro ao finalizar. A contagem está salva neste computador.</div>
+    <p class="detalhe-tecnico">Detalhe técnico: ${escapar((erro && erro.message) || erro)}</p>
+    <div class="row">
+      <button data-acao="voltar" class="ghost">Voltar</button>
+      <button data-acao="finalizar" class="danger">Finalizar mesmo assim</button>
+    </div>
+  `, {
+    onAbrir(overlay, fechar) {
+      overlay.querySelector('[data-acao="voltar"]').addEventListener('click', () => fechar(null));
+      overlay.querySelector('[data-acao="finalizar"]').addEventListener('click', () => fechar('finalizar'));
+    },
+  });
+  avisoFinalizacaoAberto = false;
+  if (escolha === 'finalizar') await finalizarSemResumo();
+  else if (!views.contagem.classList.contains('hidden')) elInputLeitura.focus();
+}
+
+async function finalizarSemResumo() {
+  try {
+    await marcarFinalizada();
+    await concluir();
+  } catch (erro) {
+    console.error('finalizar mesmo assim:', erro);
+    if (sessaoAtual.status !== 'finalizada') {
+      toast('Não foi possível finalizar. A contagem continua salva: feche o app, abra de novo e tente outra vez.', 'erro');
+      return;
+    }
+    mostrarView('concluido');
+    document.getElementById('concluidoTitulo').textContent = 'Sessão finalizada';
+    document.getElementById('concluidoTexto').textContent = 'A contagem está salva neste computador. Se o gestor não a receber, avise-o.';
+  }
+}
+
+async function marcarFinalizada() {
+  if (sessaoAtual.status === 'finalizada') return;
+  const fim = agoraISO();
+  await atualizarSessao(sessaoAtual.id, { status: 'finalizada', fim });
+  sessaoAtual.fim = fim;
+  sessaoAtual.status = 'finalizada';
 }
 document.getElementById('btnFinalizar').addEventListener('click', irParaChecagem);
 document.getElementById('btnVoltarContagem').addEventListener('click', () => {
@@ -661,15 +722,14 @@ document.getElementById('btnVoltarContagem').addEventListener('click', () => {
 });
 
 async function confirmarFinalizacao() {
-  const ok = await confirmar('Finalizar sessão? Depois disso ela vira somente leitura.');
-  if (!ok) return;
-
-  const fim = agoraISO();
-  await atualizarSessao(sessaoAtual.id, { status: 'finalizada', fim });
-  sessaoAtual.fim = fim;
-  sessaoAtual.status = 'finalizada';
-
-  await concluir();
+  try {
+    const ok = await confirmar('Finalizar sessão? Depois disso ela vira somente leitura.');
+    if (!ok) return;
+    await marcarFinalizada();
+    await concluir();
+  } catch (erro) {
+    await avisarErroFinalizacao(erro);
+  }
 }
 
 // Com a nuvem ligada não há arquivo nenhum: a contagem chega sozinha ao painel do gestor.

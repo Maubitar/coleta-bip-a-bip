@@ -127,7 +127,7 @@ async function atualizar() {
   sessionStorage.setItem(CHAVE_RITMO, JSON.stringify(ritmo.amostras));
   const textoRitmo = (uid) => { const r = ritmo.bipsPorMinuto(uid); return r === null ? 'calculando…' : `${r.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} por min`; };
   const cartoesAparelhos = [];
-  $('tAparelhos').innerHTML = dados.dispositivos.slice().sort((a, b) => a.nome.localeCompare(b.nome)).map((d) => {
+  $('tAparelhos').innerHTML = dados.dispositivos.slice().sort((a, b) => String(a.nome ?? '').localeCompare(String(b.nome ?? ''))).map((d) => {
     const minhas = sessoes.filter((s) => (s.uid ? s.uid === d.uid : s.dispositivo === d.nome));
     const skus = new Set(minhas.flatMap((s) => s.itens.map((i) => i.sku)));
     const ultima = minhas.map((s) => s.ultimaLeitura || '').sort().pop() || '';
@@ -162,7 +162,7 @@ async function atualizar() {
   const linhas = [...porSku.values()]
     .map((l) => ({ ...l, nome: (base.get(l.sku) || {}).descricao || '' }))
     .filter((l) => !termo || chaveTexto(l.sku).includes(termo) || chaveTexto(l.nome).includes(termo))
-    .sort((a, b) => a.sku.localeCompare(b.sku, 'pt-BR', { numeric: true }));
+    .sort((a, b) => String(a.sku ?? '').localeCompare(String(b.sku ?? ''), 'pt-BR', { numeric: true }));
   $('tConsolidado').innerHTML = linhas.slice(0, MAX_LINHAS).map((l) => `<tr><td>${esc(l.sku)}</td><td>${esc(l.nome)}</td><td>${formatarQtd(l.contado)}</td><td>${l.vendido ? formatarQtd(l.vendido) : '—'}</td><td><b>${formatarQtd(l.total)}</b></td><td>${esc(textoSetores(l.origem))}</td></tr>`).join('') || '<tr><td colspan="6">Nada contado ainda.</td></tr>';
   $('cartoesProdutos').innerHTML = linhas.slice(0, MAX_LINHAS).map((l) => `<div class="cartao-item"><div class="cartao-topo"><b>${esc(l.nome || l.sku)}</b><span>SKU ${esc(l.sku)}</span></div>
     <div class="cartao-grande">${formatarQtd(l.total)}<small> valem (Final)</small></div>

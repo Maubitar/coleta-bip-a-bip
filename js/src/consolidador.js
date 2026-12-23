@@ -436,10 +436,10 @@ document.getElementById('btnGerar').addEventListener('click', () => {
   });
 
   const csvTotal = gerarCSV(['sku', 'qtd_total'],
-    [...totalPorSku.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([sku, qtd_total]) => ({ sku, qtd_total })));
+    [...totalPorSku.entries()].sort((a, b) => String(a[0] ?? '').localeCompare(String(b[0] ?? ''))).map(([sku, qtd_total]) => ({ sku, qtd_total })));
 
   const csvPorSetor = gerarCSV(['sku', 'setor', 'qtd'],
-    [...porSetor.values()].sort((a, b) => a.sku.localeCompare(b.sku) || a.setor.localeCompare(b.setor)));
+    [...porSetor.values()].sort((a, b) => String(a.sku ?? '').localeCompare(String(b.sku ?? '')) || String(a.setor ?? '').localeCompare(String(b.setor ?? ''))));
 
   const csvAuditoria = gerarCSV(
     ['setor', 'operador', 'inicio', 'fim', 'itens_unicos', 'total_bips', 'dispositivo', 'sessao_id', 'arquivo'],
@@ -453,7 +453,7 @@ document.getElementById('btnGerar').addEventListener('click', () => {
   const totalPorEan = new Map();
   desconhecidosImportados.forEach((d) => totalPorEan.set(d.ean, (totalPorEan.get(d.ean) || 0) + d.qtd));
   const csvDesconhecidosGeral = gerarCSV(['ean', 'qtd_total'],
-    [...totalPorEan.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([ean, qtd_total]) => ({ ean, qtd_total })));
+    [...totalPorEan.entries()].sort((a, b) => String(a[0] ?? '').localeCompare(String(b[0] ?? ''))).map(([ean, qtd_total]) => ({ ean, qtd_total })));
 
   // Empacotados em um único .zip — downloads múltiplos automáticos são bloqueados pelo navegador.
   const zip = criarZip([

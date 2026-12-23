@@ -13,6 +13,12 @@ Endereço: https://maubitar.github.io/coleta-bip-a-bip/
 
 Se a nuvem estiver fora do ar, o app continua funcionando pelo plano B.
 
+## Correção 3.3.1
+
+- **"Finalizar sessão" (botão e F12) não fazia nada** em computador com base antiga, em que algum item da contagem tinha o SKU gravado como número ou vazio. Corrigido. Os itens sem SKU aparecem no resumo como "(sem SKU)".
+- Se a finalização der algum erro, agora aparece um aviso vermelho com o botão **Finalizar mesmo assim**.
+- Contagem, leitura, modo venda, envio à nuvem e regras do Firestore não mudaram. Para voltar: etiqueta `v3.3.0-estavel`.
+
 ## Novidades da 3.3.0
 
 - **A gerente corrige o código na hora, de qualquer computador.** O dono cria a senha da gerente no **Painel ao vivo → Outras ações → Acesso da gerente para corrigir código** (mínimo 6 letras ou números; pode trocar ou desligar). Na nuvem fica só uma "impressão" da senha (SHA-256), nunca a senha. Quando um bip dá **Código desconhecido**, aparece o botão **Gerente: corrigir este código** (o operador pode ignorar). Também há **Corrigir código (gerente)** na tela inicial. A gerente digita a senha (vale 30 minutos naquele computador, com **Sair**), busca o produto por nome ou SKU (sem preço) e confirma **Ligar o código X a NOME (SKU Y)?**.

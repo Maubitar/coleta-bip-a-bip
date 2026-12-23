@@ -8,7 +8,7 @@ import { readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const VERSAO = '3.3.0';
+const VERSAO = '3.3.1';
 const PAGINAS = ['nuvem', 'index', 'coleta', 'consolidador', 'corrigir', 'historico', 'config', 'dashboard', 'painel', 'diagnostico'];
 
 process.chdir(dirname(fileURLToPath(import.meta.url)));

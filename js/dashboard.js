@@ -1,7 +1,7 @@
 // Gerado automaticamente a partir de js/src/dashboard.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "7eabed4";
+  var BUILD = "2327215";
 
   // js/src/marca.js
   function colocar(seletor, arquivo) {

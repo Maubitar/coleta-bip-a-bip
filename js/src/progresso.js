@@ -16,7 +16,7 @@ export function progressoDaLista(produtos, skusContados) {
   });
   const total = porSku.size;
   const lista = [...grupos.values()].map((g) => ({ ...g, pct: g.total ? (g.contados / g.total) * 100 : 0 }))
-    .sort((a, b) => a.grupo.localeCompare(b.grupo, 'pt-BR'));
+    .sort((a, b) => String(a.grupo ?? '').localeCompare(String(b.grupo ?? ''), 'pt-BR'));
   return { total, contados, pct: total ? (contados / total) * 100 : null, grupos: lista, semContagem: lista.filter((g) => g.contados === 0) };
 }
 

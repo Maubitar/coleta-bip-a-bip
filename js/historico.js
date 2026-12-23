@@ -1,7 +1,7 @@
 // Gerado automaticamente a partir de js/src/historico.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "7eabed4";
+  var BUILD = "2327215";
 
   // js/src/marca.js
   function colocar(seletor, arquivo) {
@@ -632,7 +632,7 @@
     if (!sessao) return;
     sessaoSelecionada = sessao;
     const itens = (await obterItensSessao(sessaoId)).filter((i) => i.qtd !== 0);
-    const skus = itens.filter((i) => !String(i.chave).startsWith("DESCONHECIDO:")).sort((a, b) => a.sku.localeCompare(b.sku));
+    const skus = itens.filter((i) => !String(i.chave).startsWith("DESCONHECIDO:")).sort((a, b) => String(a.sku ?? "").localeCompare(String(b.sku ?? "")));
     const desconhecidos = itens.filter((i) => String(i.chave).startsWith("DESCONHECIDO:"));
     const log = await obterLogSessao(sessaoId);
     const vendasTodas = (await obterVendasSessao(sessaoId)).filter((v) => v.tipo === "venda");

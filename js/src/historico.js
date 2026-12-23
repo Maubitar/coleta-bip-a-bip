@@ -66,7 +66,7 @@ async function abrirDetalhe(sessaoId) {
   sessaoSelecionada = sessao;
 
   const itens = (await obterItensSessao(sessaoId)).filter((i) => i.qtd !== 0);
-  const skus = itens.filter((i) => !String(i.chave).startsWith('DESCONHECIDO:')).sort((a, b) => a.sku.localeCompare(b.sku));
+  const skus = itens.filter((i) => !String(i.chave).startsWith('DESCONHECIDO:')).sort((a, b) => String(a.sku ?? '').localeCompare(String(b.sku ?? '')));
   const desconhecidos = itens.filter((i) => String(i.chave).startsWith('DESCONHECIDO:'));
   const log = await obterLogSessao(sessaoId);
   const vendasTodas = (await obterVendasSessao(sessaoId)).filter((v) => v.tipo === 'venda');

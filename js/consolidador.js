@@ -1,7 +1,7 @@
 // Gerado automaticamente a partir de js/src/consolidador.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "7eabed4";
+  var BUILD = "2327215";
 
   // js/src/marca.js
   function colocar(seletor, arquivo) {
@@ -1937,11 +1937,11 @@ ${corpo.join("\r\n")}${corpo.length ? "\r\n" : ""}`;
     });
     const csvTotal = gerarCSV(
       ["sku", "qtd_total"],
-      [...totalPorSku.entries()].sort((a2, b) => a2[0].localeCompare(b[0])).map(([sku, qtd_total]) => ({ sku, qtd_total }))
+      [...totalPorSku.entries()].sort((a2, b) => String(a2[0] ?? "").localeCompare(String(b[0] ?? ""))).map(([sku, qtd_total]) => ({ sku, qtd_total }))
     );
     const csvPorSetor = gerarCSV(
       ["sku", "setor", "qtd"],
-      [...porSetor.values()].sort((a2, b) => a2.sku.localeCompare(b.sku) || a2.setor.localeCompare(b.setor))
+      [...porSetor.values()].sort((a2, b) => String(a2.sku ?? "").localeCompare(String(b.sku ?? "")) || String(a2.setor ?? "").localeCompare(String(b.setor ?? "")))
     );
     const csvAuditoria = gerarCSV(
       ["setor", "operador", "inicio", "fim", "itens_unicos", "total_bips", "dispositivo", "sessao_id", "arquivo"],
@@ -1961,7 +1961,7 @@ ${corpo.join("\r\n")}${corpo.length ? "\r\n" : ""}`;
     desconhecidosImportados.forEach((d) => totalPorEan.set(d.ean, (totalPorEan.get(d.ean) || 0) + d.qtd));
     const csvDesconhecidosGeral = gerarCSV(
       ["ean", "qtd_total"],
-      [...totalPorEan.entries()].sort((a2, b) => a2[0].localeCompare(b[0])).map(([ean, qtd_total]) => ({ ean, qtd_total }))
+      [...totalPorEan.entries()].sort((a2, b) => String(a2[0] ?? "").localeCompare(String(b[0] ?? ""))).map(([ean, qtd_total]) => ({ ean, qtd_total }))
     );
     const zip = criarZip([
       { nome: `CONSOLIDADO_TOTAL_${carimbo}.csv`, conteudo: csvTotal },

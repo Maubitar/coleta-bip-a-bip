@@ -1,7 +1,7 @@
 // Gerado automaticamente a partir de js/src/painel.js — não editar direto. Ver js/src/.
 (() => {
   // js/src/versao.js
-  var BUILD = "7eabed4";
+  var BUILD = "2327215";
 
   // js/src/marca.js
   function colocar(seletor, arquivo) {
@@ -2553,7 +2553,7 @@ ${corpo.join("\r\n")}${corpo.length ? "\r\n" : ""}`;
       grupos.set(grupo, g);
     });
     const total = porSku.size;
-    const lista = [...grupos.values()].map((g) => ({ ...g, pct: g.total ? g.contados / g.total * 100 : 0 })).sort((a, b) => a.grupo.localeCompare(b.grupo, "pt-BR"));
+    const lista = [...grupos.values()].map((g) => ({ ...g, pct: g.total ? g.contados / g.total * 100 : 0 })).sort((a, b) => String(a.grupo ?? "").localeCompare(String(b.grupo ?? ""), "pt-BR"));
     return { total, contados, pct: total ? contados / total * 100 : null, grupos: lista, semContagem: lista.filter((g) => g.contados === 0) };
   }
   var JANELA_MS = 6 * 6e4;
@@ -2817,7 +2817,7 @@ ${corpo.join("\r\n")}${corpo.length ? "\r\n" : ""}`;
       return r === null ? "calculando…" : `${r.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} por min`;
     };
     const cartoesAparelhos = [];
-    $("tAparelhos").innerHTML = dados.dispositivos.slice().sort((a, b) => a.nome.localeCompare(b.nome)).map((d) => {
+    $("tAparelhos").innerHTML = dados.dispositivos.slice().sort((a, b) => String(a.nome ?? "").localeCompare(String(b.nome ?? ""))).map((d) => {
       const minhas = sessoes.filter((s) => s.uid ? s.uid === d.uid : s.dispositivo === d.nome);
       const skus = new Set(minhas.flatMap((s) => s.itens.map((i) => i.sku)));
       const ultima = minhas.map((s) => s.ultimaLeitura || "").sort().pop() || "";
@@ -2854,7 +2854,7 @@ ${corpo.join("\r\n")}${corpo.length ? "\r\n" : ""}`;
     $("tSessoes").innerHTML = sessoes.map((s) => `<tr><td>${escapar(s.setor)}</td><td>${escapar(s.operador)}</td><td>${escapar(s.dispositivo)}</td><td>${escapar(s.status)}${s.fonte === "zip" ? " (.zip)" : ""}</td><td>${s.itens.length}</td><td>${formatarQtd(unidades(s))}</td><td>${hora(s.ultimaLeitura || s.fim)}</td><td>${htmlAjustes(s)}</td></tr>`).join("") || '<tr><td colspan="8">Nenhuma sessão neste balanço ainda.</td></tr>';
     desenharCorrecoes();
     const termo = chaveTexto($("buscaConsolidado").value);
-    const linhas = [...porSku.values()].map((l) => ({ ...l, nome: (base.get(l.sku) || {}).descricao || "" })).filter((l) => !termo || chaveTexto(l.sku).includes(termo) || chaveTexto(l.nome).includes(termo)).sort((a, b) => a.sku.localeCompare(b.sku, "pt-BR", { numeric: true }));
+    const linhas = [...porSku.values()].map((l) => ({ ...l, nome: (base.get(l.sku) || {}).descricao || "" })).filter((l) => !termo || chaveTexto(l.sku).includes(termo) || chaveTexto(l.nome).includes(termo)).sort((a, b) => String(a.sku ?? "").localeCompare(String(b.sku ?? ""), "pt-BR", { numeric: true }));
     $("tConsolidado").innerHTML = linhas.slice(0, MAX_LINHAS).map((l) => `<tr><td>${escapar(l.sku)}</td><td>${escapar(l.nome)}</td><td>${formatarQtd(l.contado)}</td><td>${l.vendido ? formatarQtd(l.vendido) : "—"}</td><td><b>${formatarQtd(l.total)}</b></td><td>${escapar(textoSetores(l.origem))}</td></tr>`).join("") || '<tr><td colspan="6">Nada contado ainda.</td></tr>';
     $("cartoesProdutos").innerHTML = linhas.slice(0, MAX_LINHAS).map((l) => `<div class="cartao-item"><div class="cartao-topo"><b>${escapar(l.nome || l.sku)}</b><span>SKU ${escapar(l.sku)}</span></div>
     <div class="cartao-grande">${formatarQtd(l.total)}<small> valem (Final)</small></div>
